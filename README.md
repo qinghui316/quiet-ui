@@ -37,3 +37,9 @@ npx skills add qinghui316/quiet-ui
 | [references/motion-and-continuity.md](references/motion-and-continuity.md) | 校准开合、快速反向、返回及可选视频镜头 |
 | [references/craft-floor.md](references/craft-floor.md) | 看整屏与裁切，测合成对比，复走输入和返回 |
 | [references/revamp.md](references/revamp.md) | 冻结业务、选择精修或换壳，隔离并验收样板 |
+| [references/art-direction.md](references/art-direction.md) | 为视觉主导区选主角素材、限定色域并校准视觉稿 |
+| [scripts/verify-ui.mjs](scripts/verify-ui.mjs) | 用 Chromium 实测宽窄视口、交互与对比度，输出原尺寸截图 |
+| [references/finish-review.md](references/finish-review.md) | 按六关独立审查证据，裁决并复判返工结果 |
+| [agents/quiet-ui-reviewer.toml](agents/quiet-ui-reviewer.toml) | 配置只读的独立评审子代理 |
+
+例如在仓库根目录运行 `node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --strict`，可在输出目录查看浅深两态截图与 report.json。
