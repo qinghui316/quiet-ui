@@ -1,33 +1,36 @@
 # Quiet UI
 
-Quiet UI 是一套用于新建、精修和重构界面的设计 Skill。账号设置可以只占一列，逐条校稿可以让队列与详情并置。两页共享文字、表面、焦点与控件行为，各自按任务安排空间。
+Quiet UI 是一套产品经理思维驱动的全品类高级克制感前端设计 Skill，用于新建、精修与存量重构。官网首屏可以让一张实物图带出预订决策，高频审核页可以让队列和详情并置。每种界面都先明确用户要做的事，再决定空间、字阶和操作轻重。
 
-An Agent Skill for restrained UI design, local refinement and interface revamps. Choose the layout from the task, then apply shared surfaces, controls and interaction behavior.
+An Agent Skill for product-led restrained UI design, UI polish and UI revamp. Use intent, frequency and functional priorities to guide layout, visual hierarchy and interaction.
 
-## 四层设计 / Design layers
+## 五层设计闭环 / Design workflow
 
 | 层 | 解决的问题 |
 | --- | --- |
+| 产品分级 · Product priorities | 用户来做什么、多久做一次？按 P0/P1/P2 决定首屏内容、核心路径和渐进披露。 |
 | 任务拓扑 · Layout | 哪些信息必须同时看见？按操作顺序、并置需求与已有导航决定区域和返回路径。 |
 | 视觉语法 · Aesthetics | 谁先被读到？以中性明度、双文排版、留白、圆角和局部用色建立主次。 |
-| 原子控件与连续性 · Interaction | 同一动作如何操作与返回？字段、分段、选择器、编辑壳和阅读批注可独立接入。 |
-| 工程底线 · Verification | 在真实输入与内容下是否成立？复核对比度、焦点、滚动、输入法、触控和卸载。 |
+| 原子交互 · Interaction | 同一动作如何操作与返回？字段、分段、选择器、编辑壳和阅读批注可独立接入。 |
+| 双轨验收 · Verification | 首屏能否读懂，实际任务能否走通？看整屏与组件裁切，再复核对比度、焦点、滚动、输入法、触控和卸载。 |
 
-Operate 用于工作台、设置、表单与后台。Read 用于长文、笔记、知识库与脚本。Experience 用于媒体、画布与沉浸创作。制作 UI Video 时，再按目标画幅与帧率安排触发、变化和停驻。
+同一页可以组合「立、收、隐」三种注意力节奏。首屏立主张，交易区收拢操作，阅读或作品区把空间让给内容。制作 UI Video 时，再按目标画幅与帧率安排触发、变化和停驻。
 
 ## 使用 / Install
 
-新建界面时先选拓扑，写五行设计契约，再走审美与工程双轨验收。精修已有界面时圈定受影响组件。换壳时先冻结业务真相，用任务证明目标拓扑，验证一个样板页后由用户签收并决定扩面。
+新建界面时先按意图、频次和优先级定拓扑，写五行设计契约，再走审美与工程双轨验收。需求模糊、功能未分主次、新建核心界面或整页换壳时，先确认产品优先级。局部精修时圈定受影响组件。换壳时先冻结业务真相、重排优先级并验证一个样板页，由用户签收并决定扩面。
 
 ```sh
 npx skills add qinghui316/quiet-ui
 ```
 
+也可将整个目录放入客户端的 Agent Skills 目录，或直接打开 `SKILL.md` 按需取用参考。
+
 ## 文件索引 / Contents
 
 | 文件 | 使用时机 |
 | --- | --- |
-| [SKILL.md](SKILL.md) | 选择入口、表面模式与设计契约 |
+| [SKILL.md](SKILL.md) | 拆解产品优先级，选择入口并写设计契约 |
 | [assets/tokens.css](assets/tokens.css) | 接入浅深主题、度量、状态与动效变量 |
 | [references/aesthetic-grammar.md](references/aesthetic-grammar.md) | 选布局拓扑，核对面阶、图标、字阶与密度 |
 | [references/patterns.md](references/patterns.md) | 取用六组原子控件的结构、样式和挂载方法 |

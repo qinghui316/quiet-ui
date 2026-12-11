@@ -8,12 +8,12 @@
 :where(.studio), :where(.studio) * { box-sizing: border-box; }
 :where(.studio), :where(.studio) [data-theme] { background: var(--surface-base); color: var(--ink-1); }
 :where(.studio) { font: var(--weight-body) var(--font-body)/var(--line-reading) var(--font-ui); }
-:where(.studio) :where(button, input, textarea) { font: inherit; color: inherit; }
+:where(.studio) :where(button, input, select, textarea) { font: inherit; color: inherit; }
 :where(.studio) :focus-visible { outline: var(--focus-width) solid var(--hairline-focus); outline-offset: 2px; }
 :where(.studio) ::selection { color: var(--accent-ink); background: var(--accent); }
 @media (width < 760px), (pointer: coarse) {
   :where(.studio) a[data-control]:not([hidden]) { display: inline-flex; align-items: center; }
-  :where(.studio) :is(button, a[data-control], input:not([type="hidden"]), textarea) {
+  :where(.studio) :is(button, a[data-control], input:not([type="hidden"]), select, textarea) {
     min-block-size: var(--touch-target); min-inline-size: var(--touch-target); }
 }
 @media (forced-colors: active) {
@@ -92,8 +92,8 @@ function mountSegmented(root) {
   :where(.studio) .primary:enabled:hover { background: var(--action-primary-hover); }
 }
 :where(.studio) .ghost:is([aria-current="page"], [aria-expanded="true"]) { background: var(--surface-active); }
-:where(.studio) :is(.ghost, .soft, button.field, .row):not(:disabled):active { background-color: var(--surface-active); }
-:where(.studio) :is(.primary, .ghost, .soft, button.field, .row):not(:disabled):active { filter: brightness(.94); transform: scale(.985); }
+:where(.studio) :is(.ghost, .soft, .row):not(:disabled):active { background-color: var(--surface-active); }
+:where(.studio) :is(.primary, .ghost, .soft, .row):not(:disabled):active { filter: brightness(.94); transform: scale(.985); }
 :where(.studio) :is(.primary, .ghost, .soft):disabled { background: var(--surface-active); color: var(--ink-4); cursor: default; }
 :where(.studio) [data-icon] { inline-size: var(--control-standard); block-size: var(--control-standard); padding: 0; }
 @media (forced-colors: active) {
@@ -101,13 +101,14 @@ function mountSegmented(root) {
   :where(.studio) .segmented [aria-pressed="true"] { border-color: Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :where(.studio) :is(.primary, .ghost, .soft, button.field, .row):not(:disabled):active { transform: none; }
+  :where(.studio) :is(.primary, .ghost, .soft, .row):not(:disabled):active { transform: none; }
 }
 ```
 
 ## 柔面字段、标签与统一菜单
 
 标签对齐，值落在同一柔底内。Tag 编辑可把可移除项和文本输入包进同一字段壳，壳承接输入焦点。
+字段在常态、悬停、聚焦、按下、禁用时保持外盒稳定。原生控件优先用 `disabled`。自定义控件用 `aria-disabled="true"` 时，由组件拦截指针和键盘激活。
 
 ```html
 <label class="form-row">标题<input class="field" name="title" value="城市里的夜班车"></label>
@@ -133,17 +134,26 @@ function mountSegmented(root) {
 :where(.studio) .form-row { display: grid; grid-template-columns: minmax(6em, 9em) minmax(0, 28rem);
   align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
 :where(.studio) .field { width: 100%; min-width: 0; min-height: var(--control-standard); padding-inline: var(--space-3);
-  border: 0; border-radius: var(--radius-control); background: var(--field-bg); color: var(--ink-1); }
+  border: 1px solid transparent; border-radius: var(--radius-control); background: var(--field-bg); color: var(--ink-1); }
 :where(.studio) .field::placeholder { color: var(--ink-2); opacity: 1; }
-:where(.studio) button.field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); cursor: pointer;
+:where(.studio) button.field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
   transition: transform var(--motion-feedback), filter var(--motion-feedback), background-color var(--motion-feedback); }
+:where(.studio) :is(button, select).field { cursor: pointer; }
 :where(.studio) textarea.field { resize: none; scrollbar-gutter: stable; }
-@media (hover: hover) { :where(.studio) .field:hover { background: var(--field-hover); } }
+@media (hover: hover) { :where(.studio) .field:not(:disabled, [aria-disabled="true"]):hover { background: var(--field-hover); } }
 :where(.studio) .field:focus-visible { outline: var(--focus-width) solid var(--hairline-focus); outline-offset: -2px; }
+:where(.studio) .field:not(:disabled, [aria-disabled="true"]):active { background: var(--surface-active); }
+:where(.studio) button.field:not(:disabled, [aria-disabled="true"]):active { filter: brightness(.94); transform: scale(.985); }
+:where(.studio) .field:is(:disabled, [aria-disabled="true"]) { background: var(--surface-subtle); color: var(--ink-2);
+  border-color: var(--hairline); border-style: dashed; cursor: default; }
 @media (width < 760px) { :where(.studio) .form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } }
 @media (forced-colors: active), (prefers-contrast: more) {
   :where(.studio) .field { border: 1px solid CanvasText; }
   :where(.studio) .field:focus-visible { outline-color: Highlight; }
+  :where(.studio) .field:is(:disabled, [aria-disabled="true"]) { border-color: GrayText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.studio) button.field:not(:disabled, [aria-disabled="true"]):active { transform: none; }
 }
 ```
 
@@ -181,7 +191,8 @@ function bindMenu(menu, openers, getTrigger, options) {
   menu.tabIndex = -1;
   const ownItems = () => [...menu.querySelectorAll('[role^="menuitem"]')]
     .filter(item => item.closest("[popover]") === menu);
-  const available = () => ownItems().filter(item => !item.closest("[hidden]") && !item.disabled);
+  const isDisabled = item => item.disabled || item.getAttribute("aria-disabled") === "true";
+  const available = () => ownItems().filter(item => !item.closest("[hidden]") && !isDisabled(item));
   let startAtEnd = false;
   for (const opener of openers) {
     opener.addEventListener("keydown", event => {
@@ -221,7 +232,12 @@ function bindMenu(menu, openers, getTrigger, options) {
   }, options);
   menu.addEventListener("click", event => {
     const item = event.target.closest('[role^="menuitem"]');
-    if (!item || event.target.closest("[popover]") !== menu || item.hasAttribute("popovertarget")) return;
+    if (!item || event.target.closest("[popover]") !== menu) return;
+    if (isDisabled(item)) {
+      event.preventDefault();
+      return;
+    }
+    if (item.hasAttribute("popovertarget")) return;
     const trigger = getTrigger();
     const value = trigger?.closest("[data-choice]")?.querySelector('input[type="hidden"]');
     if (value && item.matches('[role="menuitemradio"]')) {
@@ -279,14 +295,15 @@ function bindMenu(menu, openers, getTrigger, options) {
   color: inherit; text-decoration: none; text-align: start; cursor: pointer;
   transition: background-color var(--motion-feedback), filter var(--motion-feedback), transform var(--motion-feedback); }
 @media (hover: hover) { :where(.studio) .row:hover { background: var(--surface-hover); } }
-:where(.studio) .row:is([aria-current="page"], [aria-checked="true"]) { background: var(--surface-active); }
+:where(.studio) .row:is([aria-current="page"], [aria-current="location"], [aria-checked="true"]) { background: var(--surface-active); }
+:where(.studio) .row[aria-current="location"] { font-weight: var(--weight-control); }
 :where(.studio) .row[role="menuitemradio"]::after { content: ""; width: 1em; }
 :where(.studio) .row[aria-checked="true"]::after { content: "✓" / ""; }
 :where(.studio) .row[hidden] { display: none; }
 :where(.studio) .row-wrap { position: relative; }
 :where(.studio) .row-wrap > .row { min-height: max(var(--touch-target), var(--control-standard)); padding-inline-end: 3.5rem; }
 :where(.studio) .row-action { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; }
-:where(.studio) .row[aria-current="page"] + .row-action:is(:hover, :active, [aria-expanded="true"]) {
+:where(.studio) .row:is([aria-current="page"], [aria-current="location"]) + .row-action:is(:hover, :active, [aria-expanded="true"]) {
   background: transparent; color: var(--ink-1); }
 :where(.studio) .disclosure { display: grid; grid-template-rows: 1fr; transition: grid-template-rows min(220ms, var(--motion-slide)) var(--ease-arrive); }
 :where(.studio) .disclosure[inert] { grid-template-rows: 0fr; transition: grid-template-rows var(--motion-exit) var(--ease-exit); }
@@ -561,7 +578,8 @@ function mountComposer(root) {
 :where(.studio) .reading[data-parallel] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 :where(.studio) .prose, :where(.studio) .comparison { width: min(100%, 68ch); margin-inline: auto;
   padding-inline: var(--space-4); overflow-wrap: anywhere; font-size: var(--font-reading); line-height: var(--line-prose); }
-:where(.studio) .prose h2 { letter-spacing: var(--tracking-heading); }
+:where(.studio) .prose :is(h1, h2, h3) { line-height: var(--line-heading); text-wrap: balance; letter-spacing: var(--tracking-heading); }
+:where(.studio) .prose h2 { font-size: var(--font-title); }
 :where(.studio) .prose :is(code, pre) { font-family: var(--font-mono); }
 :where(.studio) .prose pre { overflow: auto; }
 ```
