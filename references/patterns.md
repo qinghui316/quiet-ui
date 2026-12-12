@@ -37,6 +37,7 @@
 ```
 
 ```css
+/* Vue / React 封装保留 [role="group"] 和指示器节点，随选项同步 aria-pressed，供读屏与测绘。 */
 :where(.studio) .segmented { position: relative; display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-subtle); }
 :where(.studio) .segmented__pill { position: absolute; inset: 3px auto 3px 0; border-radius: inherit; pointer-events: none;
   background: var(--surface-active); transition: transform var(--motion-slide) var(--ease-arrive), width var(--motion-slide) var(--ease-arrive); }
@@ -99,6 +100,7 @@ function mountSegmented(root) {
   :where(.studio) :is(.ghost, .soft):not(:disabled):hover { background: var(--surface-hover); }
   :where(.studio) .primary:enabled:hover { background: var(--action-primary-hover); }
 }
+/* 展开键保留 aria-controls，aria-expanded 与受控面板的开合状态同步。 */
 :where(.studio) .ghost:is([aria-current="page"], [aria-expanded="true"]) { background: var(--surface-active); }
 :where(.studio) :is(.ghost, .soft):not(:disabled):active { background-color: var(--surface-active); }
 :where(.studio) :is(.primary, .ghost, .soft):not(:disabled):active { filter: brightness(.94); transform: scale(var(--press-scale, .985)); }
@@ -344,6 +346,7 @@ function mountDisclosures(root) {
 ## 锚定浮层、搜索选择器与按需抽屉
 
 短菜单、大选择器与信息抽屉沿用同一浮面。`popover` 承接顶层、Esc 和外部关闭；面内的名称、行和动作由组件绘制。下面的定位也供第二、三组的 `.menu` 使用。
+菜单外壳到行高亮底用 `--menu-inset`，行内图文起线用 `--menu-row-inline`。抽屉正文独立用 `--drawer-inset`，宽阅读区按需换用 `--drawer-inset-wide`。
 
 ```html
 <button type="button" class="soft" popovertarget="record-info">查看记录信息</button>
@@ -367,10 +370,11 @@ function mountDisclosures(root) {
   transition-property: opacity, transform, display, overlay; transition-duration: var(--time);
   transition-timing-function: var(--curve); transition-behavior: allow-discrete; }
 :where(.studio) .menu { width: max-content; max-width: calc(100vw - 16px); max-height: min(480px, calc(100dvh - 16px));
-  overflow: auto; padding: var(--space-1); transform-origin: top left; }
+  overflow: auto; padding: var(--menu-inset); transform-origin: top left; }
+:where(.studio) .menu .row { padding-inline: var(--menu-row-inline); }
 :where(.studio) .menu[data-above] { --from: translateY(4px) scale(.96); transform-origin: bottom left; }
 :where(.studio) .menu.picker { --from: none; --enter: var(--motion-feedback); --leave: min(80ms, var(--motion-exit));
-  width: min(24rem, calc(100vw - 16px)); padding: var(--space-2); overflow: hidden;
+  width: min(24rem, calc(100vw - 16px)); overflow: hidden;
   flex-direction: column; gap: var(--space-2); }
 :where(.studio) .picker:popover-open { display: flex; }
 :where(.studio) .picker > :is(header, .results, footer) { scrollbar-gutter: stable; }
@@ -380,7 +384,7 @@ function mountDisclosures(root) {
 :where(.studio) .results { display: grid; align-content: start; min-height: 0; overflow: auto; }
 :where(.studio) .results [hidden] { display: none; }
 :where(.studio) .drawer { inset: 0; inset-inline-start: auto; height: 100%; width: fit-content; max-width: 100vw; overflow: auto;
-  padding: var(--space-4); border-radius: var(--radius-float) 0 0 var(--radius-float);
+  padding: var(--drawer-inset); border-radius: var(--radius-float) 0 0 var(--radius-float);
   --enter: var(--motion-drawer); --leave: calc(var(--motion-exit) + 20ms); --from: translateX(100%); }
 :where(.studio) :is(.menu, .drawer):popover-open { --time: var(--enter); --curve: var(--ease-arrive);
   opacity: 1; transform: none; pointer-events: auto; }

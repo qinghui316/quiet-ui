@@ -6,6 +6,12 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  /* 菜单外壳到行高亮底、行高亮底到文字起线，分别调节。 */
+  --menu-inset: 6px;
+  --menu-row-inline: var(--space-3);
+  /* 抽屉内的阅读与表单留白。 */
+  --drawer-inset: var(--space-4);
+  --drawer-inset-wide: var(--space-6);
   --stage-gutter: clamp(16px, 3vw, 40px);
   --section-gap: clamp(48px, 7vw, 96px);
   --icon-small: 16px;
@@ -32,6 +38,11 @@
   --font-body: 0.875rem;
   --font-reading: 1rem;
   --font-title: 1.25rem;
+  --app-meta: var(--font-compact);
+  --app-control: var(--font-body);
+  --app-reading: var(--font-reading);
+  --app-panel-title: var(--font-reading);
+  --app-reading-title: var(--font-title);
   --font-display: clamp(1.75rem, 3.8vw, 3.25rem);
   --font-section: clamp(1.5rem, 2.2vw, 1.875rem);
   --font-page-title: clamp(1.875rem, 2.8vw, 2.375rem);
@@ -83,6 +94,15 @@
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-popover: cubic-bezier(0.34, 0.69, 0.1, 1);
   --ease-handoff: cubic-bezier(0.15, 0.75, 0.3, 1);
+}
+
+/* 工作台与媒体覆盖层沿用原有变量名，标题和读数只随根字号缩放。 */
+[data-ui-kind="app"], [data-ui-kind="canvas-hud"] {
+  --font-section: 1.25rem;
+  --font-page-title: 1.5rem;
+  --font-display: 1.75rem;
+  --font-hero: 1.75rem;
+  --font-price: 1.75rem;
 }
 
 :root, [data-theme] {
@@ -170,6 +190,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* 位移归零，透明度与底色仍需确认。禁止用通配符
+     *, *::before, *::after { transition-duration: 0.01ms !important; } 抹平淡变。 */
   :root {
     --motion-feedback: 80ms;
     --motion-exit: 80ms;
