@@ -23,7 +23,8 @@
 
 ## 按钮三族与滑动分段
 
-主键、幽灵键和柔底键共用高度与按压反馈。分段用于切换同一任务的范围，胶囊贴合每项的实际宽度。
+分段用 `mountSegmented(root)` 挂载。`placePill()` 让同一指示器沿轨移动、贴合目标宽度，连点可半途改向。
+软件工具可沿用下面的胶囊。展览与编辑给轨道加 `data-indicator="line"` 改用移动细线，交易选择用 `data-indicator="surface"` 托起实体选中面。
 
 ```html
 <div class="segmented" role="group" aria-label="项目范围">
@@ -39,8 +40,14 @@
 :where(.studio) .segmented { position: relative; display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-subtle); }
 :where(.studio) .segmented__pill { position: absolute; inset: 3px auto 3px 0; border-radius: inherit; pointer-events: none;
   background: var(--surface-active); transition: transform var(--motion-slide) var(--ease-arrive), width var(--motion-slide) var(--ease-arrive); }
+:where(.studio) .segmented[data-indicator] { border-radius: var(--radius-control); background: transparent; }
+:where(.studio) .segmented[data-indicator="line"] .segmented__pill { top: auto; height: 2px; border-radius: 0; background: var(--ink-1); }
+:where(.studio) .segmented[data-indicator="surface"] .segmented__pill { background: var(--surface-selected); }
 :where(.studio) .segmented .ghost { position: relative; border-radius: inherit; font-size: var(--font-filter); }
-:where(.studio) .segmented .ghost[aria-pressed="true"] { background: transparent; font-weight: 600; }
+:where(.studio) .segmented .ghost[aria-pressed="true"] { background: transparent; font-weight: var(--weight-heading); }
+@media (forced-colors: active), (prefers-contrast: more) {
+  :where(.studio) .segmented[data-indicator="surface"] .segmented__pill { top: auto; height: 2px; background: Highlight; }
+}
 :where(.studio) .view:not([hidden]) { animation: quiet-ui-view-in 140ms var(--ease-arrive); }
 @keyframes quiet-ui-view-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { :where(.studio) .view:not([hidden]) { animation-duration: var(--motion-feedback); } }
@@ -75,7 +82,8 @@ function mountSegmented(root) {
 }
 ```
 
-纯图标键加 `data-icon` 并提供可读名称。选中行已有软底时，行内图标直接落在行面上。分段挂载用 `mountSegmented(root)`。同排工具用同一族与高度。主动作取实色，工具条用透明的 ghost，需要单独辨认的按钮取 soft。三族共用按压手感。
+纯图标键加 `data-icon` 并提供可读名称。选中行已有软底时，行内图标直接落在行面上。同排工具用同一族与高度。主动作取实色，工具条用透明的 ghost，需要单独辨认的按钮取 soft。
+小按钮和紧凑图标键按下缩至 `.985`。宽键加 `data-wide`，宽主键只缩至 `.997`，用明度反馈承接按压。长行与整宽字段保持几何稳定。
 
 ```css
 :where(.studio) :is(.primary, .ghost, .soft) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -92,16 +100,17 @@ function mountSegmented(root) {
   :where(.studio) .primary:enabled:hover { background: var(--action-primary-hover); }
 }
 :where(.studio) .ghost:is([aria-current="page"], [aria-expanded="true"]) { background: var(--surface-active); }
-:where(.studio) :is(.ghost, .soft, .row):not(:disabled):active { background-color: var(--surface-active); }
-:where(.studio) :is(.primary, .ghost, .soft, .row):not(:disabled):active { filter: brightness(.94); transform: scale(.985); }
-:where(.studio) :is(.primary, .ghost, .soft):disabled { background: var(--surface-active); color: var(--ink-4); cursor: default; }
+:where(.studio) :is(.ghost, .soft):not(:disabled):active { background-color: var(--surface-active); }
+:where(.studio) :is(.primary, .ghost, .soft):not(:disabled):active { filter: brightness(.94); transform: scale(var(--press-scale, .985)); }
+:where(.studio) [data-wide] { --press-scale: .997; }
+:where(.studio) :is(.primary, .ghost, .soft):disabled { background: var(--surface-active); color: var(--ink-2); cursor: default; }
 :where(.studio) [data-icon] { inline-size: var(--control-standard); block-size: var(--control-standard); padding: 0; }
 @media (forced-colors: active) {
   :where(.studio) :is(.primary, .ghost, .soft) { border: 1px solid ButtonText; }
   :where(.studio) .segmented [aria-pressed="true"] { border-color: Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :where(.studio) :is(.primary, .ghost, .soft, .row):not(:disabled):active { transform: none; }
+  :where(.studio) :is(.primary, .ghost, .soft):not(:disabled):active { transform: none; }
 }
 ```
 
@@ -137,13 +146,13 @@ function mountSegmented(root) {
   border: 1px solid transparent; border-radius: var(--radius-control); background: var(--field-bg); color: var(--ink-1); }
 :where(.studio) .field::placeholder { color: var(--ink-2); opacity: 1; }
 :where(.studio) button.field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-  transition: transform var(--motion-feedback), filter var(--motion-feedback), background-color var(--motion-feedback); }
+  transition: filter var(--motion-feedback), background-color var(--motion-feedback); }
 :where(.studio) :is(button, select).field { cursor: pointer; }
 :where(.studio) textarea.field { resize: none; scrollbar-gutter: stable; }
 @media (hover: hover) { :where(.studio) .field:not(:disabled, [aria-disabled="true"]):hover { background: var(--field-hover); } }
 :where(.studio) .field:focus-visible { outline: var(--focus-width) solid var(--hairline-focus); outline-offset: -2px; }
 :where(.studio) .field:not(:disabled, [aria-disabled="true"]):active { background: var(--surface-active); }
-:where(.studio) button.field:not(:disabled, [aria-disabled="true"]):active { filter: brightness(.94); transform: scale(.985); }
+:where(.studio) button.field:not(:disabled, [aria-disabled="true"]):active { filter: brightness(.94); }
 :where(.studio) .field:is(:disabled, [aria-disabled="true"]) { background: var(--surface-subtle); color: var(--ink-2);
   border-color: var(--hairline); border-style: dashed; cursor: default; }
 @media (width < 760px) { :where(.studio) .form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } }
@@ -151,9 +160,6 @@ function mountSegmented(root) {
   :where(.studio) .field { border: 1px solid CanvasText; }
   :where(.studio) .field:focus-visible { outline-color: Highlight; }
   :where(.studio) .field:is(:disabled, [aria-disabled="true"]) { border-color: GrayText; }
-}
-@media (prefers-reduced-motion: reduce) {
-  :where(.studio) button.field:not(:disabled, [aria-disabled="true"]):active { transform: none; }
 }
 ```
 
@@ -254,6 +260,8 @@ function bindMenu(menu, openers, getTrigger, options) {
 
 ## 数据表、单热区列表行与平滑折叠
 
+状态文字能一眼读清时可省去 `.status-dot`。按下整行只调行面明暗，标题、行尾勾和相邻操作保持原位。
+
 ```html
 <table class="records" aria-label="发布队列"><thead><tr><th>稿件</th><th>状态</th><th data-numeric>字数</th></tr></thead>
   <tbody><tr><td><a data-control href="/drafts/17">城市里的夜班车</a></td>
@@ -293,9 +301,10 @@ function bindMenu(menu, openers, getTrigger, options) {
 :where(.studio) .row { display: flex; width: 100%; min-height: var(--control-standard); align-items: center; justify-content: space-between;
   padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-control); background: transparent;
   color: inherit; text-decoration: none; text-align: start; cursor: pointer;
-  transition: background-color var(--motion-feedback), filter var(--motion-feedback), transform var(--motion-feedback); }
+  transition: background-color var(--motion-feedback), filter var(--motion-feedback); }
 @media (hover: hover) { :where(.studio) .row:hover { background: var(--surface-hover); } }
-:where(.studio) .row:is([aria-current="page"], [aria-current="location"], [aria-checked="true"]) { background: var(--surface-active); }
+:where(.studio) .row:active:where(:not(:disabled, [aria-disabled="true"])) { background: var(--surface-active); filter: brightness(.94); }
+:where(.studio) .row:is([aria-current="page"], [aria-current="location"], [aria-checked="true"]) { background: var(--surface-selected); }
 :where(.studio) .row[aria-current="location"] { font-weight: var(--weight-control); }
 :where(.studio) .row[role="menuitemradio"]::after { content: ""; width: 1em; }
 :where(.studio) .row[aria-checked="true"]::after { content: "✓" / ""; }
@@ -305,6 +314,10 @@ function bindMenu(menu, openers, getTrigger, options) {
 :where(.studio) .row-action { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; }
 :where(.studio) .row:is([aria-current="page"], [aria-current="location"]) + .row-action:is(:hover, :active, [aria-expanded="true"]) {
   background: transparent; color: var(--ink-1); }
+@media (forced-colors: active), (prefers-contrast: more) {
+  :where(.studio) .row:is([aria-current="page"], [aria-current="location"], [aria-checked="true"]) {
+    background: Canvas; color: CanvasText; text-decoration: underline 2px var(--surface-selected); text-underline-offset: .2em; }
+}
 :where(.studio) .disclosure { display: grid; grid-template-rows: 1fr; transition: grid-template-rows min(220ms, var(--motion-slide)) var(--ease-arrive); }
 :where(.studio) .disclosure[inert] { grid-template-rows: 0fr; transition: grid-template-rows var(--motion-exit) var(--ease-exit); }
 :where(.studio) .disclosure > div { min-height: 0; overflow: hidden; }
@@ -338,7 +351,7 @@ function mountDisclosures(root) {
 <section class="menu picker" id="picker" popover="auto" aria-label="切换项目">
   <header><input class="field" type="search" aria-label="筛选项目" placeholder="查找项目"></header>
   <div class="results"><a class="row" data-control href="/projects/7">夜班车</a><a class="row" data-control href="/projects/8">晨间电台</a><p role="status" tabindex="-1" hidden>没有匹配项目</p></div>
-  <footer><button type="button" class="ghost" popovertarget="picker" popovertargetaction="hide">关闭</button></footer>
+  <footer><button type="button" class="ghost" data-wide popovertarget="picker" popovertargetaction="hide">关闭</button></footer>
 </section>
 <aside class="drawer" id="record-info" popover="auto" aria-labelledby="record-title">
   <h2 id="record-title">记录信息</h2><p>上次编辑于周一</p>

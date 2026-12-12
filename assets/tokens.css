@@ -26,13 +26,17 @@
   --focus-offset: 2px;
   --scrollbar-thin: 4px;
   --font-ui: "Inter", "Montserrat", "Segoe UI Variable", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-num: "Montserrat", "Inter", "SF Pro Display", "Segoe UI Variable", sans-serif;
+  --font-num: "Inter", "SF Pro Display", "Segoe UI Variable", sans-serif;
   --font-compact: 0.75rem;
   --font-filter: 0.8125rem;
   --font-body: 0.875rem;
   --font-reading: 1rem;
   --font-title: 1.25rem;
   --font-display: clamp(1.75rem, 3.8vw, 3.25rem);
+  --font-section: clamp(1.5rem, 2.2vw, 1.875rem);
+  --font-page-title: clamp(1.875rem, 2.8vw, 2.375rem);
+  --font-hero: clamp(2.25rem, 4.5vw, 4.5rem);
+  --font-price: clamp(2rem, 3vw, 2.75rem);
   --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   --line-compact: 1.25rem;
   --line-filter: 1.375rem;
@@ -43,9 +47,13 @@
   --weight-body: 400;
   --weight-medium: 450;
   --weight-control: 500;
+  --weight-heading: 600;
+  --weight-display: 600;
   --tracking-ui: normal;
   --tracking-heading: -0.02em;
   --tracking-display: -0.03em;
+  --tracking-display-cjk: -0.01em;
+  --tracking-display-latin: -0.03em;
   --numerals-stable: tabular-nums;
   --ink-1-weight: 100%;
   --ink-2-weight: 70%;
@@ -84,8 +92,12 @@
   --surface-elevated: var(--theme-elevated, rgb(255 255 255));
   --surface-float: var(--theme-float, rgb(255 255 255));
   --surface-subtle: var(--theme-surface-subtle, color-mix(in srgb, var(--ink-1) 2.5%, var(--surface-base)));
+  --surface-inset: var(--theme-surface-inset, color-mix(in srgb, var(--ink-1) 6%, var(--surface-base)));
+  --surface-selected: var(--theme-surface-selected, color-mix(in srgb, var(--ink-1) 14%, var(--surface-base)));
+  --edge-highlight: var(--theme-edge-highlight, rgb(255 255 255 / 65%));
   --ink-2: var(--theme-ink-2, color-mix(in srgb, var(--ink-1) var(--ink-2-weight), var(--surface-base)));
-  /* 默认浅色下，--ink-3 在普通字段柔底上约 4.28:1，选中底上约 3.82:1。
+  /* 默认浅色下，--ink-3 在普通字段柔底上约 4.28:1，--surface-active 选中底上约 3.82:1，
+     --surface-selected 上约 3.50:1。
      带底面或交互行内的普通小字优先用 --ink-2，并按实际承载面核算 4.5:1。 */
   --ink-3: var(--theme-ink-3, color-mix(in srgb, var(--ink-1) var(--ink-3-weight), var(--surface-base)));
   --ink-4: var(--theme-ink-4, color-mix(in srgb, var(--ink-1) var(--ink-4-weight), var(--surface-base)));
@@ -102,6 +114,7 @@
   --accent-ink: var(--theme-accent-ink, HighlightText);
   --surface-scrim: var(--theme-scrim-fallback, color-mix(in srgb, var(--theme-scrim-ink, rgb(0 0 0)) var(--scrim-alpha), transparent));
   --media-ink: var(--theme-media-ink, rgb(255 255 255));
+  --shadow-contact: 0 1px 2px color-mix(in srgb, var(--theme-shadow-ink, rgb(0 0 0)) 10%, transparent);
   --shadow-elevated: 0 2px 12px color-mix(in srgb, var(--theme-shadow-ink, rgb(0 0 0)) 3%, transparent),
     0 6px 24px color-mix(in srgb, var(--theme-shadow-ink, rgb(0 0 0)) 4%, transparent);
   --shadow-float: 0 2px 8px color-mix(in srgb, var(--theme-shadow-ink, rgb(0 0 0)) 4%, transparent),
@@ -116,6 +129,10 @@
   --ink-1: var(--theme-ink-1, rgb(244 244 246));
   --surface-elevated: var(--theme-elevated, color-mix(in srgb, var(--ink-1) 5%, var(--surface-base)));
   --surface-float: var(--theme-float, color-mix(in srgb, var(--ink-1) 9%, var(--surface-base)));
+  --surface-inset: var(--theme-surface-inset, color-mix(in srgb, rgb(0 0 0) 28%, var(--surface-base)));
+  --surface-selected: var(--theme-surface-selected, color-mix(in srgb, var(--ink-1) 20%, var(--surface-base)));
+  --edge-highlight: var(--theme-edge-highlight, rgb(255 255 255 / 9%));
+  --shadow-contact: 0 1px 2px color-mix(in srgb, var(--theme-shadow-ink, rgb(0 0 0)) 32%, transparent);
   --float-blur: 56px;
   --float-shade: 22%;
 }
@@ -124,6 +141,10 @@
 @supports not (color: color-mix(in srgb, Canvas, CanvasText)) {
   :root, [data-theme] {
     --surface-subtle: var(--theme-surface-subtle, rgb(128 128 128 / 5%));
+    --surface-inset: var(--theme-surface-inset, rgb(234 235 236));
+    --surface-selected: var(--theme-surface-selected, rgb(216 217 218));
+    --edge-highlight: var(--theme-edge-highlight, rgb(255 255 255 / 65%));
+    --shadow-contact: 0 1px 2px rgb(0 0 0 / 10%);
     --ink-2: var(--theme-ink-2, var(--ink-1));
     --ink-3: var(--theme-ink-3, var(--ink-1));
     --ink-4: var(--theme-ink-4, var(--ink-1));
@@ -141,6 +162,10 @@
   [data-theme="dark"] {
     --surface-elevated: var(--theme-elevated, rgb(28 28 30));
     --surface-float: var(--theme-float, rgb(38 38 39));
+    --surface-inset: var(--theme-surface-inset, rgb(13 13 14));
+    --surface-selected: var(--theme-surface-selected, rgb(63 63 64));
+    --edge-highlight: var(--theme-edge-highlight, rgb(255 255 255 / 9%));
+    --shadow-contact: 0 1px 2px rgb(0 0 0 / 32%);
   }
 }
 
@@ -168,6 +193,10 @@
     --ink-4: var(--ink-1);
     --hairline: CanvasText;
     --hairline-focus: CanvasText;
+    --surface-inset: Canvas;
+    --surface-selected: Highlight;
+    --edge-highlight: transparent;
+    --shadow-contact: 0 0 0 0 transparent;
     --shadow-elevated: 0 0 0 0 transparent;
     --shadow-float: 0 0 0 0 transparent;
   }
