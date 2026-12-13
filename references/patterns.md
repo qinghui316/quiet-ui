@@ -85,6 +85,7 @@ function mountSegmented(root) {
 
 纯图标键加 `data-icon` 并提供可读名称。选中行已有软底时，行内图标直接落在行面上。同排工具用同一族与高度。主动作取实色，工具条用透明的 ghost，需要单独辨认的按钮取 soft。
 小按钮和紧凑图标键按下缩至 `.985`。宽键加 `data-wide`，宽主键只缩至 `.997`，用明度反馈承接按压。长行与整宽字段保持几何稳定。
+提交前将 `.primary` 的当前外宽（含单位）写入 `--busy-width`，请求期间设 `aria-busy="true"` 原位锁宽，结束后清除。防重复提交由宿主请求锁负责。
 
 ```css
 :where(.studio) :is(.primary, .ghost, .soft) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -94,6 +95,7 @@ function mountSegmented(root) {
     opacity var(--reveal-time, var(--motion-feedback)) linear var(--reveal-delay, 0ms); }
 :where(.studio) .segmented, :where(.studio) [data-density="compact"] { --control-standard: var(--control-compact); }
 :where(.studio) .primary { background: var(--action-primary-bg); color: var(--action-primary-ink); }
+:where(.studio) .primary[aria-busy="true"] { inline-size: var(--busy-width); }
 :where(.studio) .ghost { background: transparent; color: inherit; }
 :where(.studio) .soft { background: var(--field-bg); color: inherit; }
 @media (hover: hover) {
@@ -113,6 +115,38 @@ function mountSegmented(root) {
 }
 @media (prefers-reduced-motion: reduce) {
   :where(.studio) :is(.primary, .ghost, .soft):not(:disabled):active { transform: none; }
+}
+```
+
+### 工具提示（Tooltip）
+
+工程项目优先复用已有组件库或框架封装（如 Radix、Floating UI）。下面只给浮面样式，宿主负责显隐、计时和定位。
+
+- 挂载时移除触发器上非空的 `title`。用 `data-tooltip` 提供提示文案，补充说明通过 `aria-describedby` 关联。
+- 首次悬停稍等以防误触，同排连移跳过首次等待，键盘 `:focus-visible` 即显。时长见[状态跃迁速查](motion-and-continuity.md#状态跃迁速查)。
+- 靠近视口边缘自动翻转并平移避让。指针可移入提示，离开两者且触发器无焦点时收起。
+- 点按、拖动、开菜单或 `Esc` 时取消待显计时并立即收起。提示可见时优先处理 `Esc`，调用 `event.preventDefault()` 和 `event.stopPropagation()`，只关提示，保留父菜单或抽屉。
+
+```html
+<button type="button" class="ghost" data-icon aria-label="撤销" data-tooltip="撤销上一步"
+  aria-describedby="undo-tip"><span aria-hidden="true">↶</span></button>
+<span id="undo-tip" role="tooltip" hidden>撤销上一步</span>
+```
+
+```css
+:where(.studio) [data-tooltip] + [role="tooltip"] {
+  position: fixed;
+  max-inline-size: min(24em, calc(100vw - 16px));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--surface-float);
+  color: var(--ink-1);
+  box-shadow: var(--shadow-float);
+  font: var(--font-compact)/var(--line-compact) var(--font-ui);
+  overflow-wrap: anywhere;
+  transition: opacity var(--motion-feedback);
+  @starting-style { opacity: 0; }
 }
 ```
 

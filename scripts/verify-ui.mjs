@@ -238,6 +238,40 @@ function overlayGaps() {
   return gaps;
 }
 
+function inspectControlWarnings() {
+  const warnings = [];
+  const references = (el, attr) => (el.getAttribute(attr)?.match(/\S+/g) ?? [])
+    .map(id => document.getElementById(id)).filter(Boolean);
+  function hasName(el) {
+    if (el.getAttribute('aria-label')?.trim() || el.getAttribute('title')?.trim() ||
+        references(el, 'aria-labelledby').some(label => label.textContent.trim())) return true;
+    // Clipped screen-reader text still names the button. Decorative glyphs do not.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode, parent = node.parentElement;
+      if (node.data.trim() && !parent.closest('[aria-hidden="true"]') &&
+          parent.checkVisibility({ visibilityProperty: true })) return true;
+    }
+    return [...el.querySelectorAll('img[alt],svg > title')].some(child =>
+      !child.closest('[aria-hidden="true"]') && (child.getAttribute('alt') ?? child.textContent).trim());
+  }
+  const buttons = 'button,[role="button"]';
+  for (const el of document.querySelectorAll(buttons + ',[title]:is([data-tooltip],[aria-describedby])')) {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const { x, y, width, height } = el.getBoundingClientRect();
+    if (!width || !height) continue;
+    const detail = { element: el.localName, id: el.id, x: Math.round(x), y: Math.round(y) };
+    if (el.matches(buttons) && !hasName(el)) {
+      warnings.push({ name: 'Icon-only button missing accessible name', detail });
+    }
+    if (el.getAttribute('title')?.trim() && (el.getAttribute('data-tooltip')?.trim() ||
+        references(el, 'aria-describedby').some(target => target.matches('[role="tooltip"]')))) {
+      warnings.push({ name: 'Custom tooltip duplicates native title attribute', detail });
+    }
+  }
+  return warnings;
+}
+
 function inspectGeometry() {
   const control = 'button,[role="button"],input:not([type="hidden"]),select';
   const fontSize = { headings: [], body: [], controls: [] };
@@ -723,6 +757,7 @@ async function visit(browser, pixels, url, out, report, run, waitFor) {
     if (width <= 500) check(layout.headings.some(h => h.lines > 3) ? 'warn' : 'pass', 'mobile heading lines', layout.headings);
     if (layout.halos.length) check('warn', 'Large purple radial background; verify brand evidence', layout.halos);
     if (layout.details || layout.selects) check('warn', 'Check native controls for abrupt geometry', { details: layout.details, selects: layout.selects });
+    for (const { name, detail } of await page.evaluate(inspectControlWarnings)) check('warn', name, detail);
     const overrides = await page.evaluate(reducedMotionOverrides);
     if (overrides.length) check('warn', 'Global !important 0.01ms kill suppresses 80ms semantic fade', overrides);
     run.geometry = await page.evaluate(inspectGeometry);
