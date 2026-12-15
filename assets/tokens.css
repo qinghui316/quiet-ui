@@ -27,6 +27,8 @@
   --radius-preview: 16px;
   --radius-dialog: 20px;
   --radius-round: 50%;
+  /* 连续曲率转角：由菜单、抽屉、编辑壳及其套合内层消费，药丸与圆形不消费。不支持时保持普通圆角。 */
+  --corner-shape: round;
   --hairline-width: 1px;
   --focus-width: 2px;
   --focus-offset: 2px;
@@ -221,5 +223,11 @@
     --shadow-contact: 0 0 0 0 transparent;
     --shadow-elevated: 0 0 0 0 transparent;
     --shadow-float: 0 0 0 0 transparent;
+  }
+}
+
+@supports (corner-shape: superellipse(1.25)) {
+  :root {
+    --corner-shape: superellipse(1.25);
   }
 }

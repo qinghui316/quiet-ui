@@ -123,7 +123,7 @@ function mountSegmented(root) {
 工程项目优先复用已有组件库或框架封装（如 Radix、Floating UI）。下面只给浮面样式，宿主负责显隐、计时和定位。
 
 - 挂载时移除触发器上非空的 `title`。用 `data-tooltip` 提供提示文案，补充说明通过 `aria-describedby` 关联。
-- 首次悬停稍等以防误触，同排连移跳过首次等待，键盘 `:focus-visible` 即显。时长见[状态跃迁速查](motion-and-continuity.md#状态跃迁速查)。
+- 首次悬停稍等以防误触，同排连移跳过首次等待，键盘 `:focus-visible` 即显。时长见[状态跃迁速查](motion-and-continuity.md#状态跃迁速查)，宽限期与卡片、预览的分级见[悬停意图](motion-and-continuity.md#悬停意图)。
 - 靠近视口边缘自动翻转并平移避让。指针可移入提示，离开两者且触发器无焦点时收起。
 - 点按、拖动、开菜单或 `Esc` 时取消待显计时并立即收起。提示可见时优先处理 `Esc`，调用 `event.preventDefault()` 和 `event.stopPropagation()`，只关提示，保留父菜单或抽屉。
 
@@ -398,14 +398,14 @@ function mountDisclosures(root) {
 
 ```css
 :where(.studio) .menu, :where(.studio) .drawer { position: fixed; inset: auto; margin: 0; box-sizing: border-box; border: 1px solid var(--hairline);
-  background: var(--surface-float); color: var(--ink-1); box-shadow: var(--shadow-float); border-radius: var(--radius-float);
+  background: var(--surface-float); color: var(--ink-1); box-shadow: var(--shadow-float); border-radius: var(--radius-float); corner-shape: var(--corner-shape);
   --enter: var(--motion-popover); --leave: var(--motion-exit); --time: var(--leave); --curve: var(--ease-exit);
   --from: translateY(-4px) scale(.96); opacity: 0; transform: var(--from); pointer-events: none;
   transition-property: opacity, transform, display, overlay; transition-duration: var(--time);
   transition-timing-function: var(--curve); transition-behavior: allow-discrete; }
 :where(.studio) .menu { width: max-content; max-width: calc(100vw - 16px); max-height: min(480px, calc(100dvh - 16px));
   overflow: auto; padding: var(--menu-inset); transform-origin: top left; }
-:where(.studio) .menu .row { padding-inline: var(--menu-row-inline); }
+:where(.studio) .menu .row { padding-inline: var(--menu-row-inline); corner-shape: var(--corner-shape); }
 :where(.studio) .menu[data-above] { --from: translateY(4px) scale(.96); transform-origin: bottom left; }
 :where(.studio) .menu.picker { --from: none; --enter: var(--motion-feedback); --leave: min(80ms, var(--motion-exit));
   width: min(24rem, calc(100vw - 16px)); overflow: hidden;
@@ -505,7 +505,7 @@ function mountPopover(panel, root) {
 }
 ```
 
-第二组的单选和命令菜单使用同一定位与归焦函数。整个容器挂载一次 `mountPopovers(root)`，或对单一面板调用 `mountPopover(panel, root)`。嵌套菜单的触发器放在父面里，每层有自己的可读名称，逐次按 Esc 检查焦点。
+第二组的单选和命令菜单使用同一定位与归焦函数。整个容器挂载一次 `mountPopovers(root)`，或对单一面板调用 `mountPopover(panel, root)`。嵌套菜单的触发器放在父面里，每层有自己的可读名称，逐次按 Esc 检查焦点。悬停展开的子菜单按[悬停意图](motion-and-continuity.md#悬停意图)加安全三角，行高亮由组件状态驱动而非 CSS `:hover`，否则三角内划过的行仍会亮起。
 
 ```js
 function mountPopovers(root) {
@@ -530,7 +530,7 @@ function mountPopovers(root) {
 
 ```css
 :where(.studio) .composer { min-inline-size: 0; padding: var(--space-4);
-  background: var(--surface-elevated); border-radius: var(--radius-preview); }
+  background: var(--surface-elevated); border-radius: var(--radius-preview); corner-shape: var(--corner-shape); }
 :where(.studio) .composer textarea { display: block; width: 100%; min-height: var(--editor-min-block);
   max-height: max(var(--editor-min-block), 40dvh); padding-block: var(--space-2); border: 0;
   resize: none; field-sizing: content; background: transparent; overflow-y: auto; scrollbar-gutter: stable; }
