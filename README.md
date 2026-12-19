@@ -32,11 +32,11 @@ npx skills add qinghui316/quiet-ui
 | --- | --- |
 | [SKILL.md](SKILL.md) | 拆解产品优先级，选择入口并写设计契约 |
 | [assets/tokens.css](assets/tokens.css) | 接入浅深主题、度量、状态与动效变量 |
-| [references/aesthetic-grammar.md](references/aesthetic-grammar.md) | 选布局拓扑，核对面阶、图标、字阶与密度 |
-| [references/patterns.md](references/patterns.md) | 取用六组原子控件的结构、样式和挂载方法 |
+| [references/aesthetic-grammar.md](references/aesthetic-grammar.md) | 选布局拓扑，核对面阶、图标、字阶与密度；排布密信息面板与卡片 |
+| [references/patterns.md](references/patterns.md) | 取用六组原子控件与事实块的结构、样式和挂载方法 |
 | [references/motion-and-continuity.md](references/motion-and-continuity.md) | 校准开合、快速反向、返回、等待分档、悬停意图及可选视频镜头 |
 | [references/craft-floor.md](references/craft-floor.md) | 看整屏与裁切，测合成对比，复走输入和返回；按需核对异步队列与 AI 生成内容 |
-| [references/revamp.md](references/revamp.md) | 冻结业务、选择精修或换壳，隔离并验收样板；按需启用调参面板 |
+| [references/revamp.md](references/revamp.md) | 冻结业务、选择精修或换壳，隔离并验收样板；按需启用调参面板与密界面诊断 |
 | [references/art-direction.md](references/art-direction.md) | 为视觉主导区选主角素材、限定色域并校准视觉稿 |
 | [scripts/verify-ui.mjs](scripts/verify-ui.mjs) | 用 Chromium 实测宽窄视口、交互与对比度，输出原尺寸截图 |
 | [references/finish-review.md](references/finish-review.md) | 按六关独立审查证据，裁决并复判返工结果 |
@@ -47,4 +47,4 @@ npx skills add qinghui316/quiet-ui
 
 ## 致谢 / Acknowledgements
 
-等待分档、悬停意图、AI 流式文字与 Agent 状态、空间稳定原则、连续曲率转角，以及「把效果参数化交给滑块调」的做法，参考了 Kubai 的 [Vibe Design Tips](https://vibedesign.tips/)，经改写后并入本 Skill 的规则与 Token 体系。
+等待分档、悬停意图、AI 流式文字与 Agent 状态、空间稳定原则、连续曲率转角，「把效果参数化交给滑块调」的做法，以及密信息排布的四条原则与诊断报告，参考了 Kubai 的 [Vibe Design Tips](https://vibedesign.tips/)，经改写后并入本 Skill 的规则与 Token 体系。

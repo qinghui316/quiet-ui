@@ -377,6 +377,47 @@ function mountDisclosures(root) {
 }
 ```
 
+### 事实块与降列
+
+详情面板和卡片里的短事实合成一块，标签在上、值在下，块内不加框。描述等长文本用 `.fact-wide` 独占整行。
+事实块按所在容器的宽度降列，不按视口。需要单独立出时加 `data-fill`，底色向外扩出自身内距，里面的文字仍贴面板起线。
+头像组整组是一个 `ghost` 键：悬停用[工具提示](#工具提示tooltip)列出姓名，点按打开全部成员，触屏热区由整组承担，头像保持光学尺寸。可改的状态直接放第二组的统一菜单，不另加编辑按钮。
+
+```html
+<section class="facts" aria-label="稿件属性">
+  <dl class="fact-grid">
+    <div><dt>状态</dt><dd>待校对</dd></div>
+    <div><dt>截稿</dt><dd><time datetime="2026-12-24">12 月 24 日</time></dd></div>
+    <div><dt>进度</dt><dd class="progress"><span class="bar" aria-hidden="true"><span style="--value: .6"></span></span>6 / 10</dd></div>
+    <div><dt>成员</dt><dd><button class="ghost avatars" type="button" aria-label="林舟、周岚等 5 名成员，查看全部">
+      <img src="/u/1.png" alt=""><img src="/u/2.png" alt=""><span class="avatar-more" aria-hidden="true">+3</span></button></dd></div>
+    <div class="fact-wide"><dt>摘要</dt><dd>夜班车司机与乘客的十二段对话，按站点顺序排列。</dd></div>
+  </dl>
+</section>
+```
+
+```css
+:where(.studio) .facts { container-type: inline-size; }
+:where(.studio) .fact-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4) var(--space-6); margin: 0; }
+:where(.studio) .fact-grid > div { display: grid; gap: var(--space-1); align-content: start; min-width: 0; }
+:where(.studio) .fact-grid dt { font-size: var(--app-meta); line-height: var(--line-compact); color: var(--ink-2); }
+:where(.studio) .fact-grid dd { margin: 0; overflow-wrap: anywhere; }
+:where(.studio) .fact-grid .fact-wide { grid-column: 1 / -1; }
+@container (width < 30rem) { :where(.studio) .fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (width < 18rem) { :where(.studio) .fact-grid { grid-template-columns: minmax(0, 1fr); } }
+:where(.studio) .facts[data-fill] { --fill-pad: var(--space-3); background: var(--surface-subtle); border-radius: var(--radius-control);
+  padding: var(--fill-pad); margin-inline: calc(-1 * var(--fill-pad)); }
+:where(.studio) .progress { display: flex; align-items: center; gap: var(--space-2); font-family: var(--font-num); font-variant-numeric: var(--numerals-stable); }
+:where(.studio) .bar { inline-size: 4rem; block-size: 4px; border-radius: 2px; background: var(--hairline); overflow: hidden; }
+:where(.studio) .bar > span { display: block; block-size: 100%; inline-size: calc(var(--value) * 100%); background: var(--ink-2); }
+:where(.studio) .avatars { --ring: var(--surface-base); gap: 0; justify-content: start; margin-inline-start: calc(-1 * var(--space-1)); padding-inline: var(--space-1); }
+:where(.studio) .facts[data-fill] .avatars { --ring: var(--surface-subtle); }
+:where(.studio) .avatars > * + * { margin-inline-start: calc(-1 * var(--space-2)); }
+:where(.studio) .avatars > :is(img, .avatar-more) { display: grid; place-items: center; inline-size: 24px; block-size: 24px;
+  border-radius: var(--radius-round); box-shadow: 0 0 0 2px var(--ring); }
+:where(.studio) .avatar-more { background: var(--surface-active); font: var(--weight-control) var(--app-meta)/1 var(--font-num); }
+```
+
 ## 锚定浮层、搜索选择器与按需抽屉
 
 短菜单、大选择器与信息抽屉沿用同一浮面。`popover` 承接顶层、Esc 和外部关闭；面内的名称、行和动作由组件绘制。下面的定位也供第二、三组的 `.menu` 使用。
