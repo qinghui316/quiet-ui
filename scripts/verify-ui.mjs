@@ -263,6 +263,94 @@ function inspectScrollbars() {
   return { classic, mode: root.dataset.scrollbars ?? null, styled, gutters: gutters.slice(0, 12), covered, uncapped };
 }
 
+// Spacing: margin, padding and gap values off the --space-* scale, same-level siblings with uneven gaps,
+// and headings that sit as close to the previous group as to their own content (proximity).
+function inspectSpacing() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
+  document.body.append(probe);
+  const resolve = value => { probe.style.marginTop = '0px'; probe.style.marginTop = value; return parseFloat(getComputedStyle(probe).marginTop); };
+  const root = getComputedStyle(document.documentElement);
+  const scale = [];
+  for (let i = 1; i <= 12; i++) {
+    const v = root.getPropertyValue('--space-' + i).trim();
+    if (v) scale.push(resolve(v));
+  }
+  const fromTokens = scale.length > 0;
+  if (!fromTokens) scale.push(4, 8, 12, 16, 20, 24, 32, 48);
+  // Named spacing tokens (insets, gutters, lanes, fluid section gaps) count as on-scale at their resolved value.
+  const named = new Set();
+  function collect(sheet) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { return; } // Cross-origin stylesheet.
+    for (const rule of rules) {
+      if (rule.styleSheet) collect(rule.styleSheet);
+      if (rule.cssRules) collect(rule);
+      if (!rule.style) continue;
+      for (const name of rule.style) if (/^--.*(space|inset|gutter|gap|lane|hit|pad|row-inline)/.test(name)) named.add(name);
+    }
+  }
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) collect(sheet);
+  const allowed = [0, 1, 2, ...scale, ...[...named].map(n => resolve('var(' + n + ')')).filter(Number.isFinite)];
+  probe.remove();
+  const onScale = v => allowed.some(a => Math.abs(Math.abs(v) - a) < 0.5);
+  const label = el => el.localName + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const seen = new Map();
+  const elements = [...document.body.querySelectorAll('*')].filter(el =>
+    !['script', 'style', 'template', 'br', 'wbr'].includes(el.localName) && !(el.closest('svg') && el.localName !== 'svg') &&
+    !el.closest('.scroll-area__bar') && el.checkVisibility?.() !== false && el.getClientRects().length).slice(0, 5000);
+  for (const el of elements) {
+    const cs = getComputedStyle(el);
+    const props = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'];
+    if (cs.display !== 'inline') props.push('marginTop', 'marginBottom'); // Inline margins are often auto-centering; skip them.
+    if (/flex|grid/.test(cs.display)) props.push('rowGap', 'columnGap');
+    for (const prop of props) {
+      const v = parseFloat(cs[prop]);
+      if (!Number.isFinite(v) || onScale(v)) continue;
+      const key = Math.round(v * 2) / 2;
+      const entry = seen.get(key) ?? { value: key, count: 0, props: new Set(), examples: [] };
+      entry.count++;
+      entry.props.add(prop);
+      if (entry.examples.length < 3 && !entry.examples.includes(label(el))) entry.examples.push(label(el));
+      seen.set(key, entry);
+    }
+  }
+  const inPage = new Set(elements);
+  const offScale = [...seen.values()].sort((a, b) => b.count - a.count)
+    .map(e => ({ ...e, props: [...e.props] }));
+  const uneven = [], headings = [];
+  const signature = el => el.localName + (el.classList[0] ? '.' + el.classList[0] : '');
+  for (const parent of new Set(elements.map(el => el.parentElement))) {
+    if (!parent) continue;
+    const kids = [...parent.children].filter(el => inPage.has(el));
+    if (kids.length < 3) continue;
+    const runs = new Map();
+    for (let i = 1; i < kids.length; i++) {
+      const a = kids[i - 1], b = kids[i];
+      if (signature(a) !== signature(b)) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const stacked = rb.top >= ra.bottom - 0.5, sameRow = Math.abs(rb.top - ra.top) < 2 && rb.left >= ra.right - 0.5;
+      if (!stacked && !sameRow) continue;
+      const key = signature(a) + (stacked ? ' ↓' : ' →');
+      (runs.get(key) ?? runs.set(key, []).get(key)).push(Math.round((stacked ? rb.top - ra.bottom : rb.left - ra.right) * 2) / 2);
+    }
+    for (const [key, gaps] of runs) {
+      if (gaps.length < 2 || Math.max(...gaps) - Math.min(...gaps) < 2) continue;
+      uneven.push({ container: label(parent), items: key, gaps: [...new Set(gaps)].slice(0, 6) });
+    }
+  }
+  for (const h of elements.filter(el => /^(h[1-6]|legend)$/.test(el.localName))) {
+    const prev = h.previousElementSibling, next = h.nextElementSibling;
+    if (!prev || !next || !inPage.has(prev) || !inPage.has(next)) continue;
+    const rp = prev.getBoundingClientRect(), rh = h.getBoundingClientRect(), rn = next.getBoundingClientRect();
+    if (rh.top < rp.bottom - 0.5 || rn.top < rh.bottom - 0.5) continue;
+    const above = rh.top - rp.bottom, below = rn.top - rh.bottom;
+    if (above <= below + 0.5) headings.push({ heading: label(h), text: h.textContent.trim().slice(0, 40), above, below });
+  }
+  return { scale, fromTokens, offScaleTotal: offScale.reduce((n, e) => n + e.count, 0), offScale: offScale.slice(0, 15),
+    uneven: uneven.slice(0, 10), headings: headings.slice(0, 10) };
+}
+
 // Measure the row surface, including the shell's border in the distance to its outer edge.
 function overlayGaps() {
   const gaps = [];
@@ -812,6 +900,11 @@ async function visit(browser, pixels, url, out, report, run, waitFor) {
     if (bars.classic > 0 && bars.gutters.length) check('warn', 'Scroll areas lose width to classic scrollbars; confirm each keeps the native bar on purpose', bars.gutters);
     if (bars.covered.length) check('warn', 'Scrollbar hit zone covers content: padding-inline-end below --scrollbar-hit', bars.covered);
     if (bars.uncapped.length) check('fail', 'Scrollbar thumb exceeds --scrollbar-cap', bars.uncapped);
+    run.spacing = await page.evaluate(inspectSpacing);
+    const spacing = run.spacing;
+    if (spacing.offScaleTotal) check('warn', 'Spacing values off the --space-* scale', spacing.offScale);
+    if (spacing.uneven.length) check('warn', 'Same-level siblings with uneven spacing', spacing.uneven);
+    if (spacing.headings.length) check('warn', 'Heading as close to the previous group as to its own content', spacing.headings);
     run.geometry = await page.evaluate(inspectGeometry);
     run.geometry.overlayGaps = await page.evaluate(overlayGaps);
     const firstFrame = await capturePage(page, run, out, report.captures);

@@ -1,6 +1,6 @@
 ---
 name: quiet-ui
-description: 以产品优先级驱动的全品类高级克制感前端设计、精修与存量重构。覆盖官网与发布页、消费级应用、工作台与后台、表单与设置、阅读与文档、作品集与媒体画布，以及加载等待、AI 对话与流式输出、滚动条与滚动区和 UI 交互演示。Use for product-led restrained UI design, UI polish, UI revamp, and thin native-scrolling scrollbars.
+description: 以产品优先级驱动的全品类高级克制感前端设计、精修与存量重构。覆盖官网与发布页、消费级应用、工作台与后台、表单与设置、阅读与文档、作品集与媒体画布，以及加载等待、AI 对话与流式输出、滚动条与滚动区、间距与对齐整理和 UI 交互演示。Use for product-led restrained UI design, UI polish, UI revamp, and thin native-scrolling scrollbars.
 ---
 
 # Quiet UI · 让产品优先级决定界面
@@ -114,7 +114,7 @@ description: 以产品优先级驱动的全品类高级克制感前端设计、�
 页面出现折叠、分段／页签、浮层／下拉／弹窗、按钮与字段、异步等待、悬停卡片或预览时，按[动效与连续性](references/motion-and-continuity.md)及[原子控件](references/patterns.md)实现连续行为，只翻用到的小节，已有组件库时复用满足这些行为的控件。界面有 AI 回复、Agent 执行步骤或流式输出时，再读[工程底线 · AI 生成内容](references/craft-floor.md#按需底线--ai-生成内容)。
 要点：折叠平滑推开邻行并归焦，指示器沿轨连续移动，浮层双向进退且 Esc 归焦，减弱动态保留短淡变而非全局归零。
 界面有常驻滚动面板、长列表、长对话或长文档、宽表格或可滚动菜单，或用户提到滚动条时，读[滚动条](references/scrollbars.md)：存量产品先交逐区诊断表并由用户勾选，再接入共享滚动区（[scroll-area.css](assets/scroll-area.css) + [scroll-area.js](assets/scroll-area.js)）。滚动保持原生，不样式化 `::-webkit-scrollbar`。
-详情面板、卡片、设置页、表单或工具栏挤着十几个元素时，按[密信息排布](references/aesthetic-grammar.md#密信息排布--让结构替代框与标签)从最弱分隔试起，固定四角、短事实合块、组件匹配信息类型；整理多个界面先走[密界面诊断](references/revamp.md#按需--密界面诊断)。
+详情面板、卡片、设置页、表单或工具栏挤着十几个元素，或界面看着不规整、松散、对不齐时，按[密信息排布](references/aesthetic-grammar.md#密信息排布--让结构替代框与标签)从最弱分隔试起，固定四角、短事实合块、组件匹配信息类型；整理多个界面先走[密界面诊断](references/revamp.md#按需--密界面诊断)。
 
 **第一轨 · 看成品。** 检查每个常驻区是否有任务依据，无依据侧栏或底栏直接拆掉。先走产品经理三问。验收必须看首屏及各主章节的 1:1 分区裁切、390px 窄屏截图与灰度整页，高风险组件补看浅深两态的原尺寸裁切。[双尺度审片](references/craft-floor.md#第一轨--看成品) · [反模式黑名单](references/craft-floor.md#反模式黑名单--八种-drift-signals)
 

@@ -1,4 +1,5 @@
-/* 语义色在每个主题边界重新求值。项目通过 --theme-* 槽位覆写，主操作与选区的前景、背景成对注入。与旧页共存试点时，按 revamp.md 用 @scope 或局部包装类限定作用域。 */
+/* 间距只取 --space-* 刻度（4px 基础单位）；组间至少是组内的两倍，见 aesthetic-grammar.md「分层经济性」。
+   语义色在每个主题边界重新求值。项目通过 --theme-* 槽位覆写，主操作与选区的前景、背景成对注入。与旧页共存试点时，按 revamp.md 用 @scope 或局部包装类限定作用域。 */
 :root {
   --space-1: 4px;
   --space-2: 8px;
@@ -6,6 +7,8 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
   /* 菜单外壳到行高亮底、行高亮底到文字起线，分别调节。 */
   --menu-inset: 6px;
   --menu-row-inline: var(--space-3);
