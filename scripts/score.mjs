@@ -9,7 +9,7 @@
 //     --history <dir>                      trend store, default .quiet-ui/scores under the current directory
 //     --no-history                         do not append to the trend store
 //     --summary <file>                     batch table path, default <parent of first dir>/summary.md
-//     --desktop-only                       the brief explicitly excludes phones: no cap for missing 390px evidence
+//     --desktop-only                       never ask for phone evidence (by default it is asked for only when the requirement mentions phones)
 import { readFile, writeFile, readdir, mkdir, appendFile } from 'node:fs/promises';
 import { join, basename, dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -24,11 +24,13 @@ export const DIMENSIONS = [
 ];
 export const ITEMS = DIMENSIONS.flatMap(d => d.items.map(([k, name]) => ({ id: d.key + '.' + k, name, dim: d.key })));
 export const REFERENCE_ONLY = ['设计稿', '旧版本'];
+const MOBILE_WORDS = /手机|移动端|窄屏|触屏|平板|响应式|390|mobile|phone|tablet|responsive/i;
 // An extra screenshot is the current product unless flagged; the older source labels 设计稿 / 旧版本 still count as reference.
 export const isReference = e => e.reference === true || REFERENCE_ONLY.includes(e.source);
 const SEVERITY = ['P0', 'P1', 'P2', 'P3'];
 const PROBE = /(motion and focus|motion and Escape|selection and slide|toggle state and return)$/;
 const INVALID_EVIDENCE = /^(Incomplete capture or audit|Capture looks blank|State capture failed)/;
+const USER_FACING_FAIL = /^(horizontal overflow|contrast|broken images|HTTP response|Scrollbar thumb exceeds)|(motion and focus|motion and Escape|selection and slide|toggle state and return)$/;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const half = v => Math.round(v * 2) / 2;
 const fmt = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
@@ -36,7 +38,7 @@ const cut = (text, n) => (text = String(text ?? '').replace(/\s+/g, ' ').trim())
 const files = text => new Set(String(text ?? '').match(/[\w.-]+\.(?:png|jpe?g|webp)/gi) ?? []);
 
 /* Machine facts cap the matching item. Liftable caps fall away only with a passing manual test the delegator supplied. */
-export function machineCaps(report, { desktopOnly = false } = {}) {
+export function machineCaps(report, { desktopOnly = false, needsMobile = false } = {}) {
   const caps = {};
   const add = (id, cap, reason, liftable = false) => (caps[id] ??= []).push({ cap, reason, liftable });
   const checks = report.runs.flatMap(run => run.checks.map(c => ({ ...c, run })));
@@ -64,7 +66,8 @@ export function machineCaps(report, { desktopOnly = false } = {}) {
   rule(/^Wide viewport buttons substantially taller/, null, 'interaction.adapt', 3, '桌面控件无依据地大过触屏');
   rule(/^Global !important 0\.01ms/, null, 'interaction.adapt', 3, '减弱动态被全局 0.01ms 抹平');
   // Agent-only pages have no machine runs; reviewers judge adaptation from the registered screenshots instead.
-  if (!desktopOnly && report.runs.length && !report.runs.some(narrow)) add('interaction.adapt', 2, '缺少 390px 窄屏证据（需求明确只做桌面时加 --desktop-only）');
+  // Only ask for phone evidence when the task asks for phones; desktop tools and back offices often have no phone layout.
+  if (needsMobile && !desktopOnly && report.runs.length && !report.runs.some(narrow)) add('interaction.adapt', 2, '需求提到手机或窄屏，却缺少 390px 证据');
   return caps;
 }
 
@@ -154,7 +157,8 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   const total = scoredItems.reduce((n, i) => n + items[i.id].score, 0);
   const missing = ITEMS.filter(i => items[i.id].missing).map(i => i.name);
   // Token-consumption checks measure Quiet UI adoption, not quality; products with their own design system must not fail on them.
-  const machineFails = report.runs.flatMap(r => r.checks.filter(c => c.status === 'fail' && !/^(No rendered consumption|token )/.test(c.name)).map(c => c.name));
+  // Only failures a user would feel block delivery; console noise and Quiet UI token adoption do not.
+  const machineFails = report.runs.flatMap(r => r.checks.filter(c => c.status === 'fail' && USER_FACING_FAIL.test(c.name)).map(c => c.name));
   const pass = !incomplete && !missing.length && applicable.every(d => d.pass);
   const issues = reviews.flatMap(r => (r.issues ?? []).map(i => ({ ...i, reviewer: r.reviewer })));
   for (const [id, list] of Object.entries(caps)) for (const c of list) {
@@ -335,7 +339,7 @@ async function main() {
   if (values.manifest) {
     const manifest = JSON.parse(await readFile(values.manifest, 'utf8'));
     const root = dirname(resolve(values.manifest));
-    targets = manifest.pages.map(p => ({ name: p.name, dir: resolve(root, p.dir ?? p.name), desktopOnly: !!p.desktopOnly || !!values['desktop-only'] }));
+    targets = manifest.pages.map(p => ({ name: p.name, dir: resolve(root, p.dir ?? p.name), desktopOnly: !!p.desktopOnly || !!values['desktop-only'], mobile: !!p.mobile }));
     notCovered = manifest.notCovered ?? [];
   }
   if (!targets.length) {
@@ -352,7 +356,7 @@ async function main() {
   const historyDir = values['no-history'] ? null : resolve(values.history ?? '.quiet-ui/scores');
   if (historyDir) await mkdir(historyDir, { recursive: true });
   const rows = [], absent = [];
-  for (const { name: target, dir, desktopOnly } of targets) {
+  for (const { name: target, dir, desktopOnly, mobile } of targets) {
     const report = JSON.parse((await readOptional(join(dir, 'report.json'))) || 'null');
     if (!report) { absent.push({ target, reason: '缺机检证据' }); console.log(`${target}: missing report.json`); continue; }
     const reviews = [];
@@ -368,7 +372,8 @@ async function main() {
     const round = roundInfo.round ?? 1;
     const prevCard = round > 1 ? JSON.parse((await readOptional(join(dir, 'rounds', `round-${round - 1}`, 'scorecard.json'))) || 'null') : null;
     const s = scoreTarget(report, reviews, targets.length === 1 ? overrides : {},
-      { desktopOnly, expected: evidenceFiles(report, extras), hasManual: !!(await readOptional(join(dir, 'manual.md'))),
+      { desktopOnly, needsMobile: mobile || MOBILE_WORDS.test(await readOptional(join(dir, 'requirement.md'))),
+        expected: evidenceFiles(report, extras), hasManual: !!(await readOptional(join(dir, 'manual.md'))),
         requirements: ledger.items ?? [],
         round, maxRounds: roundInfo.maxRounds ?? 3, prevCard });
     const slug = target.replace(/[^\w.-]+/g, '-');

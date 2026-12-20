@@ -183,7 +183,7 @@ async function main() {
     summary.push(problems.length ? { name: page.name, problems } : { name: page.name, ...info });
   }
   await writeFile(join(out, 'manifest.json'), JSON.stringify({ generatedAt: new Date().toISOString(), source: manifestFile,
-    pages: manifest.pages.map(p => ({ name: p.name, dir: p.name, desktopOnly: p.desktopOnly ?? manifest.desktopOnly ?? false })),
+    pages: manifest.pages.map(p => ({ name: p.name, dir: p.name, desktopOnly: p.desktopOnly ?? manifest.desktopOnly ?? false, mobile: p.mobile ?? manifest.mobile ?? false })),
     notCovered: manifest.notCovered ?? [] }, null, 2) + '\n');
   for (const n of notices) console.log('提示：' + n);
   const blocked = summary.filter(s => s.problems);
