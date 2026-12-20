@@ -107,8 +107,7 @@ function combine(reviews, overrides) {
 }
 
 const REQ_RANK = { met: 0, partial: 1, unmet: 2 };
-const PREV_RANK = { resolved: 0, partial: 1, unresolved: 2 };
-const STATUS_TEXT = { met: '达成', partial: '部分', unmet: '未达成', na: '不适用', unanswered: '评审未答', resolved: '已解决', unresolved: '未解决' };
+const STATUS_TEXT = { met: '达成', partial: '部分', unmet: '未达成', na: '不适用', unanswered: '评审未答' };
 
 /* Each reviewer judges every checklist line; the worse verdict stands, and an unanswered line counts against delivery. */
 function judge(entries, list, field, rank) {
@@ -123,7 +122,7 @@ function judge(entries, list, field, rank) {
 }
 
 export function scoreTarget(report, reviews, overrides = {}, options = {}) {
-  const { expected = [], hasManual = false, requirements = [], previous = [], round = 1, maxRounds = 3, prevCard = null } = options;
+  const { expected = [], hasManual = false, requirements = [], round = 1, maxRounds = 3, prevCard = null } = options;
   const invalid = [...new Set(report.runs.flatMap(r => r.checks.filter(c => c.status === 'fail' && INVALID_EVIDENCE.test(c.name)).map(c => c.name)))];
   const incomplete = report.complete === false || invalid.length > 0;
   const coverage = reviews.map(r => ({ reviewer: r.reviewer, missed: expected.filter(f => cut(r.viewed?.[f], 200).length < 4) }));
@@ -187,28 +186,31 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   const reqApplicable = reqs.filter(r => r.status !== 'na'), reqMet = reqApplicable.filter(r => r.status === 'met').length;
   const reqOpen = reqApplicable.filter(r => r.status !== 'met');
   if (reqOpen.length) blockers.push(`验收条目未全部达成：${reqOpen.map(r => `${r.id}（${STATUS_TEXT[r.status] ?? r.status}）`).join('、')}`);
-  const missed = [];
-  for (const r of reviews) for (const m of r.missedRequirements ?? []) {
-    const key = cut(m.quote, 400).replace(/[\s，。、,.!?！？]/g, '');
-    if (!key) continue;
-    const twin = missed.find(x => x.key.includes(key.slice(0, 12)) || key.includes(x.key.slice(0, 12)));
-    if (twin) { if (twin.reviewer !== r.reviewer) twin.confirmed = true; continue; }
-    missed.push({ key, quote: m.quote, why: m.why ?? '', reviewer: r.reviewer });
-  }
-  if (missed.length) blockers.push(`验收清单漏了 ${missed.length} 条用户提过的要求，补进 acceptance 后重评`);
-  const prevChecks = judge(reviews, previous, 'previous', PREV_RANK);
-  const prevOpen = prevChecks.filter(p => p.status !== 'resolved' && p.status !== 'na' && (p.severity === 'P0' || p.severity === 'P1'));
-  if (prevOpen.length) blockers.push(`上一轮 P0/P1 未解决：${prevOpen.map(p => p.id).join('、')}`);
   const ship = !blockers.length;
   const p01 = serious.length;
-  const progress = !prevCard || total > prevCard.total || reqMet > (prevCard.requirementsMet ?? 0) || p01 < (prevCard.p01 ?? Infinity)
-    || prevChecks.some(p => p.status === 'resolved');
-  const next = incomplete ? '补证据后重评' : ship ? '可交付' : round >= maxRounds ? '交给用户决定：已到轮次上限'
+  // Regression brake: a dimension mean down half a point, or a visual item down a full point, means this round made the page worse.
+  // Stop the automatic loop and let the user choose, usually reverting to the previous round.
+  const regressions = [];
+  if (prevCard) {
+    for (const d of dims.filter(d => !d.na)) {
+      // Compare unrounded means: rounding 4.5 → 5 and 4.33 → 4 would turn a 0.17 wobble into a false one-point drop.
+      const before = prevCard.dims?.find(x => x.key === d.key);
+      const was = before?.mean ?? before?.score;
+      if (before && !before.na && typeof was === 'number' && was - d.mean >= 0.5) regressions.push(`${d.name} ${fmt(Math.round(was * 10) / 10)} → ${fmt(Math.round(d.mean * 10) / 10)}`);
+    }
+    for (const i of ITEMS.filter(i => i.dim === 'visual' || i.id === 'understanding.hierarchy')) {
+      const a = prevCard.items?.[i.id]?.score, b = items[i.id]?.score;
+      if (typeof a === 'number' && typeof b === 'number' && a - b >= 1) regressions.push(`${i.name} ${fmt(a)} → ${fmt(b)}`);
+    }
+  }
+  const progress = !prevCard || total > prevCard.total || reqMet > (prevCard.requirementsMet ?? 0) || p01 < (prevCard.p01 ?? Infinity);
+  const next = incomplete ? '补证据后重评' : ship && !regressions.length ? '可交付'
+    : regressions.length ? '交给用户决定：本轮有退步，建议对比后决定是否退回上一轮'
+    : round >= maxRounds ? '交给用户决定：已到轮次上限'
     : !progress ? '交给用户决定：本轮没有进展' : '继续修';
   return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
     missing, machineFails: [...new Set(machineFails)], pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
-    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, missed: missed.map(({ key, ...m }) => m),
-    previousChecks: prevChecks, p01, round, maxRounds, next,
+    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, round, maxRounds, next,
     compare: prevCard ? { total: [prevCard.total, total], requirementsMet: [prevCard.requirementsMet ?? 0, reqMet], p01: [prevCard.p01 ?? null, p01],
       dims: Object.fromEntries(dims.filter(d => !d.na).map(d => [d.name, [prevCard.dims?.find(x => x.key === d.key)?.score ?? null, d.score]])) } : null };
 }
@@ -232,6 +234,7 @@ function renderCard(target, s, trend) {
   if (trend.length > 1) lines.push(`趋势（近 ${trend.length} 次）：${trend.map(t => `${fmt(t.total)}/${t.max}`).join(' → ')}`);
   else lines.push('趋势：首次评分');
   if (s.machineFails.length) lines.push(`机检 fail：${s.machineFails.join('、')}`);
+  if (s.regressions.length) lines.push(`本轮退步：${s.regressions.join('；')}`);
   if (!s.ship && !s.incomplete) lines.push(`未过交付线：${s.blockers.join('；')}`);
   lines.push('', '| 维度 | 子项 | 分 | 判定 | 依据与说明 |', '| --- | --- | --- | --- | --- |');
   for (const d of s.dims) {
@@ -255,14 +258,6 @@ function renderCard(target, s, trend) {
   if (s.requirements.length) {
     lines.push('## 验收核对', '', '| 编号 | 类型 | 条目 | 判定 | 依据 |', '| --- | --- | --- | --- | --- |');
     for (const r of s.requirements) lines.push(`| ${r.id} | ${r.kind ?? ''} | ${cut(r.text, 60)} | ${STATUS_TEXT[r.status] ?? r.status} | ${cut(r.evidence, 90)} |`);
-    lines.push('');
-  }
-  if (s.missed.length) {
-    lines.push('## 验收清单漏掉的要求', '', ...s.missed.map(m => `- 「${cut(m.quote, 80)}」${m.confirmed ? '（双评审）' : ''}：${cut(m.why, 80)}`), '');
-  }
-  if (s.previousChecks.length) {
-    lines.push('## 上一轮问题复核', '', '| 编号 | 级别 | 问题 | 判定 | 依据 |', '| --- | --- | --- | --- | --- |');
-    for (const p of s.previousChecks) lines.push(`| ${p.id} | ${p.severity ?? ''} | ${cut(p.problem, 60)} | ${STATUS_TEXT[p.status] ?? p.status} | ${cut(p.evidence, 80)} |`);
     lines.push('');
   }
   const split = ITEMS.filter(i => s.items[i.id].disagreement);
@@ -316,14 +311,9 @@ export async function writeBrief(dir) {
   lines.push('', `交互覆盖：${report.coverage?.interactionStatus ?? '未知'}`);
   lines.push('', '## 委托方手测说明', '', manual || '无。交互反馈相关子项不能写 manualPass。');
   const ledger = JSON.parse((await readOptional(join(dir, 'checklist.json'))) || '{}');
-  const previous = JSON.parse((await readOptional(join(dir, 'previous.json'))) || '[]');
   if (ledger.items?.length) {
     lines.push('', '## 验收清单', '', '逐条核对。A 开头来自本次需求，D 开头来自项目 DESIGN.md 的用户偏好与禁令，同样是交付条件。', '');
     for (const r of ledger.items) lines.push(`- ${r.id} · ${r.kind} · ${r.text}${r.quote ? `（用户原话：「${r.quote}」）` : ''}`);
-  }
-  if (previous.length) {
-    lines.push('', '## 上一轮问题', '', '逐条复核是否已解决。', '');
-    for (const p of previous) lines.push(`- ${p.id} · ${p.severity ?? ''} · ${p.where ?? ''}：${p.problem ?? ''}`);
   }
   lines.push('', '## 必看清单', '', '评审 JSON 的 viewed 必须为下列每个文件写一句实际看到的内容：', '', ...evidenceFiles(report, extras).map(f => `- ${f}`));
   await writeFile(join(dir, 'brief.md'), lines.join('\n') + '\n');
@@ -374,7 +364,7 @@ async function main() {
     const prevCard = round > 1 ? JSON.parse((await readOptional(join(dir, 'rounds', `round-${round - 1}`, 'scorecard.json'))) || 'null') : null;
     const s = scoreTarget(report, reviews, targets.length === 1 ? overrides : {},
       { desktopOnly, expected: evidenceFiles(report, extras), hasManual: !!(await readOptional(join(dir, 'manual.md'))),
-        requirements: ledger.items ?? [], previous: JSON.parse((await readOptional(join(dir, 'previous.json'))) || '[]'),
+        requirements: ledger.items ?? [],
         round, maxRounds: roundInfo.maxRounds ?? 3, prevCard });
     const slug = target.replace(/[^\w.-]+/g, '-');
     const entry = { time: new Date().toISOString(), round: s.round, total: s.total, max: s.max, pass: s.pass, ship: s.ship,
