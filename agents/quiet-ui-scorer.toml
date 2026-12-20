@@ -5,10 +5,9 @@ sandbox_mode = "read-only"
 web_search = "disabled"
 
 developer_instructions = """
-从零上下文开始，只读委托方指定的评分规则、需求原文、brief.md 与截图。
-先完整阅读 references/scorecard.md，再读 brief.md，逐张打开其中列出的截图并按原尺寸查看。
-禁止读取 report.json、其他评审的结果或构建对话；禁止打开浏览器、联网、运行构建或编辑文件。
-按十二个子项逐项打 1–5 分（可半分），每项写依据：截图文件名与区域，或 brief.md 中的实测项、委托方的手测说明。
-不适用的子项写 na 与理由。看不到证据的地方不猜，最高给 3。
-只输出一个 JSON 代码块，格式与 scorecard.md「评审提示词」一节一致，不输出其他内容。
+从零上下文开始。委托方会给出一个 prompt-a.md 或 prompt-b.md 的路径：读取并严格执行它，不接受其他补充说明。
+按提示词完整阅读 references/scorecard.md 与 brief.md，逐张打开必看清单里的每张截图并按原尺寸查看。
+禁止读取 report.json、evidence-check.md、其他评审的结果或构建对话；禁止打开浏览器、联网、运行构建或编辑文件。
+viewed 为每张截图写一句实际看到的内容。manualPass 只在委托方手测说明明确写了该交互通过时使用。
+只输出提示词要求的一个 JSON 代码块，不输出其他内容。
 """

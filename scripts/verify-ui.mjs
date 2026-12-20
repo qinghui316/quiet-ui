@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { access, mkdir, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const usage = 'node scripts/verify-ui.mjs --url <URL or HTML file> --out <directory> [--theme both|light|dark] [--strict]\n' +
-  '  [--wait-for <visible selector>] [--viewports <widthxheight,...>] (default: 1440x900,390x844)';
+  '  [--wait-for <visible selector>] [--viewports <widthxheight,...>] (default: 1440x900,390x844)\n' +
+  '  [--states <states.json>] capture named UI states: [{ "name", "steps": [{ "click"|"hover"|"wait"|"scroll": selector } |\n' +
+  '    { "fill": selector, "text" } | { "press": key } | { "waitMs": n }], "viewports"?: ["1440x900"] }]';
 
 function parseViewports(spec) {
   const sizes = spec.split(',').map(item => {
@@ -92,7 +94,7 @@ async function scroll(page, y) {
   await settle(page);
 }
 
-async function capturePage(page, run, out, captures) {
+async function capturePage(page, run, out, captures, pixels) {
   const { width, theme } = run;
   let firstFrame;
   async function capture(suffix, options = {}) {
@@ -100,7 +102,7 @@ async function capturePage(page, run, out, captures) {
     const png = await page.screenshot({ path: join(out, name), scale: 'css', ...options });
     firstFrame ??= png;
     captures.push(name);
-    run.frames.push({ file: name, y: await page.evaluate(() => scrollY) });
+    run.frames.push({ file: name, y: await page.evaluate(() => scrollY), blank: pixels ? await blankImage(pixels, png) : false });
   }
   if (width <= 500) {
     await capture('hero');
@@ -853,6 +855,91 @@ async function inspectContrast(page, pixels) {
   return { samples, rings, minimumText: minimum(samples), minimumFocus: minimum(rings) };
 }
 
+// A capture that is one colour, or nearly so, shows nothing reviewable. The whole image is downscaled first,
+// so thin text survives as grey blocks and a sparse but real page is never mistaken for a blank one.
+async function blankImage(pixels, png) {
+  return pixels.evaluate(async png => {
+    const source = (await window.decodePNG(png)).canvas;
+    const w = 240, h = Math.max(1, Math.round(source.height * w / source.width));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data, colors = new Map();
+    let peak = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const key = (data[i] >> 4) << 8 | (data[i + 1] >> 4) << 4 | (data[i + 2] >> 4), count = (colors.get(key) || 0) + 1;
+      colors.set(key, count);
+      peak = Math.max(peak, count);
+    }
+    // 'blank': one flat colour, nothing loaded. 'sparse': almost all one colour, worth a look but still evidence.
+    return colors.size <= 2 ? 'blank' : peak / (w * h) >= 0.998 ? 'sparse' : false;
+  }, png.toString('base64'));
+}
+
+async function openPage(context, url, theme, waitFor) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+  await page.evaluate(theme => {
+    document.documentElement.dataset.theme = theme;
+    for (const img of document.images) if (img.loading === 'lazy') img.loading = 'eager';
+  }, theme);
+  if (waitFor) await page.waitForSelector(waitFor, { state: 'visible', timeout: 30000 });
+  await page.evaluate(async () => {
+    await Promise.race([Promise.allSettled([...document.images].map(i => i.decode())),
+      new Promise(resolve => setTimeout(resolve, 5000))]);
+  });
+  await settle(page);
+  return page;
+}
+
+async function runSteps(page, steps) {
+  for (const step of steps) {
+    try { await runStep(page, step); }
+    catch (error) { throw new Error(`步骤 ${JSON.stringify(step)} 失败：${error.message.split('\n')[0]}`); }
+  }
+}
+
+async function runStep(page, step) {
+  if (step.click) await page.click(step.click);
+  else if (step.hover) await page.hover(step.hover);
+  else if (step.fill) await page.fill(step.fill, String(step.text ?? ''));
+  else if (step.press) await page.keyboard.press(step.press);
+  else if (step.wait) await page.waitForSelector(step.wait, { state: 'visible', timeout: 8000 });
+  else if (step.waitMs) await page.waitForTimeout(Math.min(Number(step.waitMs) || 0, 10000));
+  else if (step.scroll) await page.locator(step.scroll).first().scrollIntoViewIfNeeded();
+  else throw new Error('Unknown step ' + JSON.stringify(step));
+}
+
+/* Named states are captured from a fresh page so automatic probes cannot leave the page half-open. */
+async function captureStates(context, pixels, url, out, report, run, waitFor, states, check) {
+  run.states = [];
+  for (const state of states) {
+    if (state.viewports && !state.viewports.some(v => v === `${run.width}x${run.height}` || Number(v) === run.width)) continue;
+    const file = `${run.filePrefix}-${run.theme}-state-${state.name}.png`;
+    let page;
+    try {
+      page = await openPage(context, url, run.theme, waitFor);
+      await runSteps(page, state.steps ?? []);
+      await page.waitForTimeout(250);
+      await settle(page);
+      const png = await page.screenshot({ path: join(out, file), scale: 'css' });
+      const blank = await blankImage(pixels, png);
+      report.captures.push(file);
+      run.frames.push({ file, y: await page.evaluate(() => scrollY), state: state.name, blank });
+      run.states.push({ name: state.name, ok: true, file });
+      if (blank === 'blank') check('fail', 'Capture looks blank', [file]);
+      else if (blank === 'sparse') check('warn', 'Capture nearly empty; confirm the page finished loading', [file]);
+    } catch (error) {
+      run.states.push({ name: state.name, ok: false, error: error.message.split('\n')[0] });
+      check('fail', 'State capture failed: ' + state.name, error.message.split('\n')[0]);
+    } finally { await page?.close(); }
+  }
+}
+
 async function preparePixelReader(page) {
   // Decode screenshots in a blank, separate page so site CSP and styles do not affect sampling.
   await page.evaluate(() => {
@@ -878,7 +965,7 @@ async function preparePixelReader(page) {
   });
 }
 
-async function visit(browser, pixels, url, out, report, run, waitFor) {
+async function visit(browser, pixels, url, out, report, run, waitFor, states = []) {
   const { width, height, theme } = run;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme,
     deviceScaleFactor: 1, reducedMotion: 'no-preference', hasTouch: Math.min(width, height) <= 500 });
@@ -930,7 +1017,11 @@ async function visit(browser, pixels, url, out, report, run, waitFor) {
     if (spacing.headings.length) check('warn', 'Heading as close to the previous group as to its own content', spacing.headings);
     run.geometry = await page.evaluate(inspectGeometry);
     run.geometry.overlayGaps = await page.evaluate(overlayGaps);
-    const firstFrame = await capturePage(page, run, out, report.captures);
+    const firstFrame = await capturePage(page, run, out, report.captures, pixels);
+    const blankFrames = run.frames.filter(f => f.blank === 'blank').map(f => f.file);
+    const sparseFrames = run.frames.filter(f => f.blank === 'sparse').map(f => f.file);
+    if (blankFrames.length) check('fail', 'Capture looks blank', blankFrames);
+    if (sparseFrames.length) check('warn', 'Capture nearly empty; confirm the page finished loading', sparseFrames);
     if (run.geometry.canvases.length) {
       run.geometry.canvases = await sampleCanvases(pixels, firstFrame, run.geometry.canvases);
       run.canvasBlankSuspected = run.geometry.canvases.some(c => c.canvasBlankSuspected);
@@ -952,6 +1043,7 @@ async function visit(browser, pixels, url, out, report, run, waitFor) {
     }
     check(run.consoleErrors.length ? 'fail' : 'pass', 'console.error', run.consoleErrors);
     check(run.pageErrors.length ? 'fail' : 'pass', 'pageerror', run.pageErrors);
+    if (states.length) await captureStates(context, pixels, url, out, report, run, waitFor, states, check);
   } finally { await context.close(); }
 }
 
@@ -988,7 +1080,7 @@ function summarize(report) {
 async function main() {
   const { values } = parseArgs({ options: { url: { type: 'string' }, out: { type: 'string' },
     'wait-for': { type: 'string' }, viewports: { type: 'string', default: '1440x900,390x844' },
-    theme: { type: 'string', default: 'both' }, strict: { type: 'boolean' }, help: { type: 'boolean' } } });
+    theme: { type: 'string', default: 'both' }, strict: { type: 'boolean' }, help: { type: 'boolean' }, states: { type: 'string' } } });
   if (values.help) { console.log(usage); return; }
   const viewports = parseViewports(values.viewports);
   if (values['wait-for'] != null && !values['wait-for'].trim()) throw new Error('--wait-for requires a visible selector');
@@ -1000,6 +1092,16 @@ async function main() {
   }
   const out = resolve(values.out);
   await mkdir(out, { recursive: true });
+  let states = [];
+  if (values.states) {
+    const parsed = JSON.parse(await readFile(values.states, 'utf8'));
+    states = Array.isArray(parsed) ? parsed : parsed.states ?? [];
+    const names = new Set();
+    for (const state of states) {
+      if (!/^[\w-]+$/.test(state.name ?? '') || names.has(state.name)) throw new Error('State names must be unique and use letters, digits, - or _: ' + state.name);
+      names.add(state.name);
+    }
+  }
   const { browser, channel } = await launch();
   const report = { generatedAt: new Date().toISOString(), url, channel, browserVersion: browser.version(),
     deviceScaleFactor: 1, captures: [], runs: [], summary: { pass: 0, warn: 0, fail: 0 } };
@@ -1013,7 +1115,7 @@ async function main() {
         const filePrefix = viewports.filter(v => v.width === width).length > 1 ? width + 'x' + height : String(width);
         const run = { width, height, theme, filePrefix, frames: [], checks: [], interactions: [], consoleErrors: [], pageErrors: [] };
         report.runs.push(run);
-        try { await visit(browser, pixels, url, out, report, run, values['wait-for']); }
+        try { await visit(browser, pixels, url, out, report, run, values['wait-for'], states); }
         catch (error) {
           incomplete = true;
           console.error(error.message);

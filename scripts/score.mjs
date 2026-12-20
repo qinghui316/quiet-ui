@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Quiet UI scorecard: merge verify-ui evidence with independent reviewer scores. Rules: references/scorecard.md.
+// Evidence is normally prepared by score-prep.mjs; this script validates reviews against it and decides the lines.
 //
-//   node scripts/score.mjs --brief <dir>          write <dir>/brief.md for scorers: captures and interaction facts only
-//   node scripts/score.mjs <dir> [<dir> ...]      score <dir>/report.json + <dir>/review-*.json; several dirs add a pass-rate table
-//     --override <item>=<score>:<reason>          settle a flagged disagreement after re-reading the evidence (repeatable)
-//     --history <dir>                             trend store, default .quiet-ui/scores under the current directory
-//     --summary <file>                            batch table path, default <parent of first dir>/summary.md
-//     --desktop-only                              the brief explicitly excludes phones: no cap for missing 390px evidence
-//     --no-history                                do not append to the trend store
+//   node scripts/score.mjs --manifest ui-score/manifest.json   score every page score-prep prepared, report missing pages or reviews
+//   node scripts/score.mjs <dir> [<dir> ...]                   score <dir>/report.json + <dir>/review-*.json
+//   node scripts/score.mjs --brief <dir>                       rewrite <dir>/brief.md only
+//     --override <item>=<score>:<reason>   settle a flagged disagreement after re-reading the evidence (single page, repeatable)
+//     --history <dir>                      trend store, default .quiet-ui/scores under the current directory
+//     --no-history                         do not append to the trend store
+//     --summary <file>                     batch table path, default <parent of first dir>/summary.md
+//     --desktop-only                       the brief explicitly excludes phones: no cap for missing 390px evidence
 import { readFile, writeFile, readdir, mkdir, appendFile } from 'node:fs/promises';
 import { join, basename, dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -21,13 +23,17 @@ export const DIMENSIONS = [
   { key: 'interaction', name: 'GenUI 交互体验', items: [['reach', '操作易达性'], ['feedback', '交互反馈清晰性'], ['adapt', '展示适配性']] },
 ];
 export const ITEMS = DIMENSIONS.flatMap(d => d.items.map(([k, name]) => ({ id: d.key + '.' + k, name, dim: d.key })));
+export const REFERENCE_ONLY = ['设计稿', '旧版本'];
 const SEVERITY = ['P0', 'P1', 'P2', 'P3'];
+const PROBE = /(motion and focus|motion and Escape|selection and slide|toggle state and return)$/;
+const INVALID_EVIDENCE = /^(Incomplete capture or audit|Capture looks blank|State capture failed)/;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const half = v => Math.round(v * 2) / 2;
 const fmt = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const cut = (text, n) => (text = String(text ?? '').replace(/\s+/g, ' ').trim()).length > n ? text.slice(0, n - 1) + '…' : text;
+const files = text => new Set(String(text ?? '').match(/[\w.-]+\.(?:png|jpe?g|webp)/gi) ?? []);
 
-/* Machine facts cap the matching item. Caps marked liftable fall away when a reviewer cites manual test evidence. */
+/* Machine facts cap the matching item. Liftable caps fall away only with a passing manual test the delegator supplied. */
 export function machineCaps(report, { desktopOnly = false } = {}) {
   const caps = {};
   const add = (id, cap, reason, liftable = false) => (caps[id] ??= []).push({ cap, reason, liftable });
@@ -44,11 +50,12 @@ export function machineCaps(report, { desktopOnly = false } = {}) {
   rule(/^Heading as close/, null, 'understanding.logic', 3, '标题离上一组与离自身内容一样近');
   rule(/^horizontal overflow$/, 'fail', 'visual.layout', 2, '横向溢出');
   rule(/^(Spacing values off|Same-level siblings)/, null, 'visual.layout', 3, '刻度外间距或同级间距不一');
+  rule(/^(Styled ::-webkit-scrollbar|Scroll areas lose width)/, null, 'visual.layout', 3, '滚动条占宽度或样式化了 ::-webkit-scrollbar');
   rule(/^contrast$/, 'fail', 'visual.color', 2, '文字对比度不达标');
   rule(/^Large purple radial/, null, 'visual.color', 3, '无依据的大面积紫色光晕');
   rule(/^Icon-only button missing/, null, 'interaction.reach', 3, '图标按钮缺可读名称');
-  rule(/(motion and focus|motion and Escape|selection and slide|toggle state and return)$/, 'fail', 'interaction.feedback', 2, '交互出现 0ms 硬跳或焦点未归还');
-  rule(/(motion and focus|motion and Escape|selection and slide|toggle state and return)$/, 'warn', 'interaction.feedback', 3, '交互未完全通过实测', { liftable: true });
+  rule(PROBE, 'fail', 'interaction.feedback', 2, '交互出现 0ms 硬跳或焦点未归还');
+  rule(PROBE, 'warn', 'interaction.feedback', 3, '交互未完全通过实测', { liftable: true });
   rule(/^(Interaction coverage unverified|Interaction needs manual evidence|Dialog\/popover needs additional)/, null, 'interaction.feedback', 3, '交互未经实测', { liftable: true });
   rule(/^horizontal overflow$/, 'fail', 'interaction.adapt', 2, '窄屏横向溢出', { runs: narrow });
   rule(/^mobile heading lines$/, 'warn', 'interaction.adapt', 3, '窄屏标题超过 3 行');
@@ -56,6 +63,11 @@ export function machineCaps(report, { desktopOnly = false } = {}) {
   rule(/^Global !important 0\.01ms/, null, 'interaction.adapt', 3, '减弱动态被全局 0.01ms 抹平');
   if (!desktopOnly && !report.runs.some(narrow)) add('interaction.adapt', 2, '缺少 390px 窄屏证据（需求明确只做桌面时加 --desktop-only）');
   return caps;
+}
+
+/* Every file a reviewer must open: verify-ui captures (including named states) and registered supplementary images. */
+export function evidenceFiles(report, extras = []) {
+  return [...new Set([...report.runs.flatMap(r => r.frames.map(f => f.file)), ...extras.map(e => e.file)])];
 }
 
 function combine(reviews, overrides) {
@@ -71,7 +83,7 @@ function combine(reviews, overrides) {
     }
     const values = scored.map(e => {
       let s = half(clamp(e.score, 1, 5));
-      if (s > 3 && cut(e.evidence, 200).length < 4 && !cut(e.manual, 200)) { s = 3; notes.push(`${e.reviewer} 未给证据，按 3 计`); }
+      if (s > 3 && cut(e.evidence, 200).length < 4) { s = 3; notes.push(`${e.reviewer} 未给证据，按 3 计`); }
       return { ...e, s };
     });
     const lo = Math.min(...values.map(v => v.s)), hi = Math.max(...values.map(v => v.s));
@@ -88,23 +100,29 @@ function combine(reviews, overrides) {
     }
     const lowest = values.reduce((a, b) => (b.s < a.s ? b : a));
     result[item.id] = { raw: score, score, disagreement, notes, evidence: lowest.evidence,
-      manual: values.map(v => v.manual).filter(Boolean).join('；'), byReviewer: Object.fromEntries(values.map(v => [v.reviewer, v.s])) };
+      manualPass: values.some(v => v.manualPass === true && cut(v.manual, 200).length >= 4),
+      byReviewer: Object.fromEntries(values.map(v => [v.reviewer, v.s])) };
   }
   return result;
 }
 
 export function scoreTarget(report, reviews, overrides = {}, options = {}) {
-  const incomplete = report.complete === false || report.runs.some(r => r.checks.some(c => c.name === 'Incomplete capture or audit'));
+  const { expected = [], hasManual = false } = options;
+  const invalid = [...new Set(report.runs.flatMap(r => r.checks.filter(c => c.status === 'fail' && INVALID_EVIDENCE.test(c.name)).map(c => c.name)))];
+  const incomplete = report.complete === false || invalid.length > 0;
+  const coverage = reviews.map(r => ({ reviewer: r.reviewer, missed: expected.filter(f => cut(r.viewed?.[f], 200).length < 4) }));
+  const coverageGaps = coverage.filter(c => c.missed.length);
   const items = combine(reviews, overrides);
   const caps = machineCaps(report, options);
   for (const [id, list] of Object.entries(caps)) {
     const item = items[id];
     if (!item || item.na || item.missing) continue;
     for (const { cap, reason, liftable } of list) {
-      if (liftable && item.manual) { item.notes.push(`已有手测证据，解除封顶：${reason}`); continue; }
+      if (liftable && item.manualPass && hasManual) { item.notes.push(`委托方手测通过，解除封顶：${reason}`); continue; }
       if (item.score > cap) { item.score = cap; item.notes.push(`机检封顶 ${cap}：${reason}`); }
       else item.notes.push(`机检提示：${reason}`);
     }
+    if (item.manualPass && !hasManual && list.some(c => c.liftable)) item.notes.push('评审声称手测通过，但委托方未提供手测说明，封顶不解除');
   }
   const dims = DIMENSIONS.map(d => {
     const list = d.items.map(([k]) => ({ id: d.key + '.' + k, ...items[d.key + '.' + k] })).filter(i => !i.na && !i.missing);
@@ -120,28 +138,46 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   // Token-consumption checks measure Quiet UI adoption, not quality; products with their own design system must not fail on them.
   const machineFails = report.runs.flatMap(r => r.checks.filter(c => c.status === 'fail' && !/^(No rendered consumption|token )/.test(c.name)).map(c => c.name));
   const pass = !incomplete && !missing.length && applicable.every(d => d.pass);
-  const ship = pass && applicable.every(d => d.ship) && !machineFails.length && reviews.length >= 2;
   const issues = reviews.flatMap(r => (r.issues ?? []).map(i => ({ ...i, reviewer: r.reviewer })));
   for (const [id, list] of Object.entries(caps)) for (const c of list) {
-    if (c.cap <= 2 && !(c.liftable && items[id]?.manual)) issues.push({ item: id, severity: 'P1', reviewer: null, where: '机检', problem: c.reason, fix: '见 report.json 对应检查项' });
+    if (c.cap <= 2 && !(c.liftable && items[id]?.manualPass && hasManual)) issues.push({ item: id, severity: 'P1', reviewer: null, where: '机检', problem: c.reason, fix: '见 report.json 对应检查项' });
   }
-  // Two reviewers naming the same item at the same severity count as one issue, confirmed twice; such issues sort first.
+  // The same item raised by both reviewers about the same screenshot is one issue, confirmed twice, at the higher severity.
   const merged = [];
   for (const issue of issues) {
-    const twin = merged.find(m => m.item === issue.item && m.severity === issue.severity && m.reviewer !== issue.reviewer && !m.confirmed);
-    if (twin && issue.reviewer) { twin.confirmed = true; continue; }
+    const mine = files(issue.where);
+    const twin = issue.reviewer && merged.find(m => m.reviewer && m.item === issue.item && m.reviewer !== issue.reviewer && !m.confirmed &&
+      ([...mine].some(f => files(m.where).has(f)) || (!mine.size && !files(m.where).size && m.severity === issue.severity)));
+    if (twin) {
+      twin.confirmed = true;
+      if (SEVERITY.indexOf(issue.severity) < SEVERITY.indexOf(twin.severity)) twin.severity = issue.severity;
+      continue;
+    }
     merged.push({ ...issue });
   }
   merged.sort((a, b) => SEVERITY.indexOf(a.severity) - SEVERITY.indexOf(b.severity) || (b.confirmed ? 1 : 0) - (a.confirmed ? 1 : 0));
-  return { incomplete, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
-    missing, machineFails: [...new Set(machineFails)], pass, ship, issues: merged, reviewers: reviews.map(r => r.reviewer) };
+  // The ship line is a list of conditions; whatever fails is reported so nobody has to guess why a page did not ship.
+  const blockers = [];
+  if (!pass) blockers.push('未达标');
+  for (const d of applicable.filter(d => d.score < 4)) blockers.push(`${d.name} ${d.score} 分，交付线要求 ≥4`);
+  const low = ITEMS.filter(i => !items[i.id].na && !items[i.id].missing && items[i.id].score < 3).map(i => i.name);
+  if (low.length) blockers.push(`子项低于 3：${low.join('、')}`);
+  if ([...new Set(machineFails)].length) blockers.push(`机检 fail：${[...new Set(machineFails)].join('、')}`);
+  if (reviews.length < 2) blockers.push('只有一名评审');
+  for (const c of coverageGaps) blockers.push(`评审 ${c.reviewer} 漏看 ${c.missed.length} 张截图`);
+  const serious = merged.filter(i => i.severity === 'P0' || i.severity === 'P1');
+  if (serious.length) blockers.push(`问题清单仍有 ${serious.length} 条 P0/P1`);
+  const ship = !blockers.length;
+  return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
+    missing, machineFails: [...new Set(machineFails)], pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer) };
 }
 
 function renderCard(target, s, trend) {
   const mark = ok => (ok ? '✓' : '✗');
   const lines = [`# 评分 · ${target}`, ''];
   if (s.reviewers.length < 2) lines.push('> ⚠️ 单评审：未做交叉校验，结果只作参考，不能据此判交付线。', '');
-  if (s.incomplete) lines.push('> ⚠️ 证据不完整（采集或审计未完成）：结论记为 recapture，先补证据再评。', '');
+  if (s.incomplete) lines.push(`> ⚠️ 证据无效（${s.invalid.join('、') || '采集或审计未完成'}）：结论记为 recapture，先补证据再评。`, '');
+  for (const c of s.coverage.filter(c => c.missed.length)) lines.push(`> ⚠️ 评审 ${c.reviewer} 漏看 ${c.missed.length} 张：${c.missed.join('、')}。不能判交付线，补看后重新汇总。`, '');
   if (s.missing.length) lines.push(`> ⚠️ 评审缺项：${s.missing.join('、')}。补齐后重新汇总。`, '');
   const passed = s.dims.filter(d => !d.na && d.pass).length, applicable = s.dims.filter(d => !d.na).length;
   const verdict = s.incomplete ? 'recapture' : s.ship ? '过交付线' : s.pass ? '达标，未过交付线' : '未达标';
@@ -149,6 +185,7 @@ function renderCard(target, s, trend) {
   if (trend.length > 1) lines.push(`趋势（近 ${trend.length} 次）：${trend.map(t => `${fmt(t.total)}/${t.max}`).join(' → ')}`);
   else lines.push('趋势：首次评分');
   if (s.machineFails.length) lines.push(`机检 fail：${s.machineFails.join('、')}`);
+  if (!s.ship && !s.incomplete) lines.push(`未过交付线：${s.blockers.join('；')}`);
   lines.push('', '| 维度 | 子项 | 分 | 判定 | 依据与说明 |', '| --- | --- | --- | --- | --- |');
   for (const d of s.dims) {
     const head = d.na ? `${d.name} · n/a` : `${d.name} · **${d.score} ${mark(d.pass)}**`;
@@ -159,7 +196,7 @@ function renderCard(target, s, trend) {
       lines.push(`| ${i ? '' : head} | ${name} | ${cell.join(' | ')} |`);
     }
   }
-  lines.push('', '判定：子项 ≥3 为 ✓；维度分为子项均分取整，≥3 且无子项低于 2 为达标；所有维度 ≥4、无子项低于 3、机检无 fail、双评审为交付线。', '');
+  lines.push('', '判定：子项 ≥3 为 ✓；维度分为子项均分取整，≥3 且无子项低于 2 为达标；所有维度 ≥4、无子项低于 3、机检无 fail、双评审且无漏看、问题清单无 P0/P1 为交付线。', '');
   if (s.issues.length) {
     lines.push('## 问题清单', '', '| 级别 | 子项 | 位置 | 问题 | 修法 |', '| --- | --- | --- | --- | --- |');
     for (const i of s.issues.slice(0, 12)) {
@@ -173,42 +210,68 @@ function renderCard(target, s, trend) {
   return lines.join('\n');
 }
 
-function renderBatch(rows) {
+function renderBatch(rows, absent) {
   const mark = d => (d.na ? '—' : d.pass ? '✓' : '✗');
   const lines = ['# 批量评分', '', `| 样本 | ${DIMENSIONS.map(d => d.name).join(' | ')} | 总分 | 交付线 |`,
     `| --- | ${DIMENSIONS.map(() => '---').join(' | ')} | --- | --- |`];
   for (const { target, s } of rows) lines.push(`| ${target} | ${s.dims.map(mark).join(' | ')} | ${fmt(s.total)}/${s.max} | ${s.ship ? '✓' : '✗'} |`);
+  for (const { target, reason } of absent) lines.push(`| ${target} | ${DIMENSIONS.map(() => '缺').join(' | ')} | ${reason} | ✗ |`);
+  const all = rows.length + absent.length;
   const rate = key => {
     const list = rows.map(r => r.s.dims.find(d => d.key === key)).filter(d => !d.na);
-    const ok = list.filter(d => d.pass).length;
-    return list.length ? `${(ok / list.length * 100).toFixed(1)}%（${ok}/${list.length}）` : '—';
+    const ok = list.filter(d => d.pass).length, n = list.length + absent.length;
+    return n ? `${(ok / n * 100).toFixed(1)}%（${ok}/${n}）` : '—';
   };
   const ships = rows.filter(r => r.s.ship).length;
-  lines.push(`| **达标率** | ${DIMENSIONS.map(d => rate(d.key)).join(' | ')} | | ${(ships / rows.length * 100).toFixed(1)}%（${ships}/${rows.length}） |`);
+  lines.push(`| **达标率** | ${DIMENSIONS.map(d => rate(d.key)).join(' | ')} | | ${(ships / all * 100).toFixed(1)}%（${ships}/${all}） |`);
+  if (absent.length) lines.push('', `缺页面或缺评审的样本按未达标计入：${absent.map(a => a.target).join('、')}。`);
   return lines.join('\n') + '\n';
 }
 
-async function writeBrief(dir) {
+async function readOptional(file) { return (await readFile(file, 'utf8').catch(() => '')).trim(); }
+export async function loadExtras(dir) { return JSON.parse((await readOptional(join(dir, 'extra.json'))) || '[]'); }
+
+export async function writeBrief(dir) {
   const report = JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'));
-  const lines = ['# 评分素材', '', '只列截图与交互实测。打分时逐张打开截图，按 references/scorecard.md 的量法与锚点给分。', '', '## 截图', ''];
+  const extras = await loadExtras(dir), requirement = await readOptional(join(dir, 'requirement.md')), manual = await readOptional(join(dir, 'manual.md'));
+  const lines = ['# 评分素材', '', '逐张打开下列全部截图，按原尺寸查看，按 references/scorecard.md 的量法与锚点给分。', ''];
+  if (requirement) lines.push('## 需求原文与验收边界', '', requirement, '');
+  lines.push('## 页面截图（verify-ui 采集）', '');
   for (const run of report.runs) {
-    lines.push(`- ${run.width}×${run.height} ${run.theme}：${run.frames.map(f => `${f.file}（scrollY ${f.y}）`).join('、') || '无'}`);
+    const base = run.frames.filter(f => !f.state);
+    lines.push(`- ${run.width}×${run.height} ${run.theme}：${base.map(f => `${f.file}（scrollY ${f.y}）`).join('、') || '无'}`);
+  }
+  const states = report.runs.flatMap(run => run.frames.filter(f => f.state).map(f => `- ${f.state} · ${run.width}×${run.height} ${run.theme}：${f.file}`));
+  const failed = report.runs.flatMap(run => (run.states ?? []).filter(s => !s.ok).map(s => `- ${s.name} · ${run.width}×${run.height} ${run.theme}：未能截到（${s.error}）`));
+  if (states.length || failed.length) lines.push('', '## 状态截图（按清单步骤操作后采集）', '', ...states, ...failed);
+  if (extras.length) {
+    lines.push('', '## 补充截图（委托方提供）', '');
+    for (const e of extras) lines.push(`- ${e.file} · ${e.source}${e.note ? ' · ' + e.note : ''}${REFERENCE_ONLY.includes(e.source) ? ' · 只作参考，不能当作当前成品的证据' : ''}`);
   }
   lines.push('', '## 交互实测', '');
-  const probes = report.runs.flatMap(run => run.checks.filter(c => /(motion and focus|motion and Escape|selection and slide|toggle state and return)$/.test(c.name))
+  const probes = report.runs.flatMap(run => run.checks.filter(c => PROBE.test(c.name))
     .map(c => `- ${run.width}×${run.height} ${run.theme} · ${c.name}：${c.status === 'pass' ? '通过' : c.status === 'fail' ? '失败（0ms 硬跳或焦点未归还）' : '未能确认'}`));
   lines.push(...(probes.length ? [...new Set(probes)] : ['- 页面上没有可自动探测的折叠、分段或浮层；交互项只能依据截图与委托方的手测说明。']));
   lines.push('', `交互覆盖：${report.coverage?.interactionStatus ?? '未知'}`);
+  lines.push('', '## 委托方手测说明', '', manual || '无。交互反馈相关子项不能写 manualPass。');
+  lines.push('', '## 必看清单', '', '评审 JSON 的 viewed 必须为下列每个文件写一句实际看到的内容：', '', ...evidenceFiles(report, extras).map(f => `- ${f}`));
   await writeFile(join(dir, 'brief.md'), lines.join('\n') + '\n');
-  console.log(join(dir, 'brief.md'));
+  return join(dir, 'brief.md');
 }
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    brief: { type: 'string' }, override: { type: 'string', multiple: true }, history: { type: 'string' }, summary: { type: 'string' }, 'desktop-only': { type: 'boolean' }, 'no-history': { type: 'boolean' } } });
-  if (values.brief) return writeBrief(values.brief);
-  if (!positionals.length) {
-    console.error('Usage: node scripts/score.mjs --brief <dir> | node scripts/score.mjs <dir> [<dir> ...] [--override item=score:reason]');
+    brief: { type: 'string' }, manifest: { type: 'string' }, override: { type: 'string', multiple: true }, history: { type: 'string' },
+    summary: { type: 'string' }, 'desktop-only': { type: 'boolean' }, 'no-history': { type: 'boolean' } } });
+  if (values.brief) return console.log(await writeBrief(values.brief));
+  let targets = positionals.map(dir => ({ name: basename(resolve(dir)), dir, desktopOnly: !!values['desktop-only'] }));
+  if (values.manifest) {
+    const manifest = JSON.parse(await readFile(values.manifest, 'utf8'));
+    const root = dirname(resolve(values.manifest));
+    targets = manifest.pages.map(p => ({ name: p.name, dir: resolve(root, p.dir ?? p.name), desktopOnly: !!p.desktopOnly || !!values['desktop-only'] }));
+  }
+  if (!targets.length) {
+    console.error('Usage: node scripts/score.mjs --manifest ui-score/manifest.json | node scripts/score.mjs <dir> [<dir> ...] [--override item=score:reason]');
     process.exitCode = 2;
     return;
   }
@@ -220,36 +283,40 @@ async function main() {
   }
   const historyDir = values['no-history'] ? null : resolve(values.history ?? '.quiet-ui/scores');
   if (historyDir) await mkdir(historyDir, { recursive: true });
-  const rows = [];
-  for (const dir of positionals) {
-    const target = basename(resolve(dir));
-    const report = JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'));
+  const rows = [], absent = [];
+  for (const { name: target, dir, desktopOnly } of targets) {
+    const report = JSON.parse((await readOptional(join(dir, 'report.json'))) || 'null');
+    if (!report) { absent.push({ target, reason: '缺机检证据' }); console.log(`${target}: missing report.json`); continue; }
     const reviews = [];
     for (const file of (await readdir(dir)).filter(f => /^review-.+\.json$/.test(f)).sort()) {
       const review = JSON.parse(await readFile(join(dir, file), 'utf8'));
       review.reviewer ??= file.replace(/^review-|\.json$/g, '');
       reviews.push(review);
     }
-    if (!reviews.length) throw new Error(`No review-*.json in ${dir}`);
-    const s = scoreTarget(report, reviews, positionals.length === 1 ? overrides : {}, { desktopOnly: !!values['desktop-only'] });
+    if (!reviews.length) { absent.push({ target, reason: '缺评审' }); console.log(`${target}: no review-*.json`); continue; }
+    const extras = await loadExtras(dir);
+    const s = scoreTarget(report, reviews, targets.length === 1 ? overrides : {},
+      { desktopOnly, expected: evidenceFiles(report, extras), hasManual: !!(await readOptional(join(dir, 'manual.md'))) });
     const slug = target.replace(/[^\w.-]+/g, '-');
     const entry = { time: new Date().toISOString(), total: s.total, max: s.max, pass: s.pass, ship: s.ship,
       dims: Object.fromEntries(s.dims.map(d => [d.key, d.na ? null : d.score])) };
     const historyFile = historyDir && join(historyDir, slug + '.jsonl');
-    const previous = historyFile ? (await readFile(historyFile, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+    const previous = historyFile ? (await readOptional(historyFile)).split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
     if (historyFile && !s.incomplete && !s.missing.length) await appendFile(historyFile, JSON.stringify(entry) + '\n');
     const trend = [...previous, entry].slice(-5);
     await writeFile(join(dir, 'scorecard.md'), renderCard(target, s, trend) + '\n');
     await writeFile(join(dir, 'scorecard.json'), JSON.stringify({ target, ...s, trend }, null, 2) + '\n');
     rows.push({ target, s });
     const verdict = s.incomplete ? 'recapture' : s.ship ? 'ship-line' : s.pass ? 'pass' : 'below';
-    console.log(`${target}: ${verdict} | ${fmt(s.total)}/${s.max} | ${s.dims.map(d => d.name + ' ' + (d.na ? 'n/a' : d.score + (d.pass ? '✓' : '✗'))).join(' · ')} | ${join(dir, 'scorecard.md')}`);
+    const gaps = s.coverage.filter(c => c.missed.length).map(c => `${c.reviewer} missed ${c.missed.length}`).join(', ');
+    console.log(`${target}: ${verdict} | ${fmt(s.total)}/${s.max} | ${s.dims.map(d => d.name + ' ' + (d.na ? 'n/a' : d.score + (d.pass ? '✓' : '✗'))).join(' · ')}${gaps ? ' | ' + gaps : ''} | ${join(dir, 'scorecard.md')}`);
   }
-  if (rows.length > 1) {
-    const file = values.summary ?? join(dirname(resolve(positionals[0])), 'summary.md');
-    await writeFile(file, renderBatch(rows));
+  if (rows.length + absent.length > 1) {
+    const file = values.summary ?? (values.manifest ? join(dirname(resolve(values.manifest)), 'summary.md') : join(dirname(resolve(targets[0].dir)), 'summary.md'));
+    await writeFile(file, renderBatch(rows, absent));
     console.log('summary: ' + file);
   }
+  if (absent.length) process.exitCode = 1;
 }
 
 // Compare real paths: the skill directory is often a symlink or junction.

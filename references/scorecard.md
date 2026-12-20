@@ -47,6 +47,8 @@
 **n/a**　子项确实不适用时写 `na` 与理由，不计入维度与总分。来源可信度在纯操作界面（无 AI 结论、无外部数据）通常为 n/a。其余子项默认适用。
 
 **证据**　每个分数写明依据：截图文件名与区域、brief.md 中的实测项，或委托方的手测说明。没有依据的子项最高按 3 计。
+评审必须在 `viewed` 里为 brief.md「必看清单」的每张截图写一句实际看到的内容；漏一张，脚本标「评审漏看」，不能判交付线。
+「手测通过」只认委托方提供的手测说明：评审在 `manual` 引用原文并写 `manualPass: true` 时，才解除「交互未经实测」的封顶。手测发现的问题写进 evidence。
 
 ## 机检封顶
 
@@ -58,10 +60,10 @@
 | 内容准确性 | 脚本报错 | 3 |
 | 信息完整性 | 断图 | 2 |
 | 逻辑清晰度 | 标题离上一组与离自身内容一样近 | 3 |
-| 视觉布局与秩序 | 横向溢出 / 刻度外间距或同级间距不一 | 2 / 3 |
+| 视觉布局与秩序 | 横向溢出 / 刻度外间距或同级间距不一、滚动条占宽度或样式化了 `::-webkit-scrollbar` | 2 / 3 |
 | 色彩与对比 | 对比度不达标 / 无依据的大面积紫色光晕 | 2 / 3 |
 | 操作易达性 | 图标按钮缺可读名称 | 3 |
-| 交互反馈清晰性 | 0ms 硬跳或焦点未归还 / 交互未经实测（有手测证据时解除） | 2 / 3 |
+| 交互反馈清晰性 | 0ms 硬跳或焦点未归还 / 交互未经实测（委托方手测通过时解除） | 2 / 3 |
 | 展示适配性 | 窄屏横向溢出、缺少 390px 证据（需求明确只做桌面时加 `--desktop-only`） / 标题超过 3 行、桌面控件大过触屏、减弱动态被抹平 | 2 / 3 |
 
 ## 判分规则
@@ -69,49 +71,45 @@
 - 子项：≥3 为 ✓，≤2 为 ✗。
 - 维度分：适用子项的均分，四舍五入取整。
 - **达标线**：维度分 ≥3，且没有子项低于 2。整页达标 = 所有适用维度达标。
-- **交付线**：所有适用维度 ≥4，没有子项低于 3，机检无 fail，且由两名评审独立打分。Quiet UI 交付以此为准。
+- **交付线**：所有适用维度 ≥4，没有子项低于 3，机检无 fail，由两名评审独立打分且都没有漏看，问题清单里没有 P0/P1。Quiet UI 交付以此为准。没过时评分表逐条列出原因。
 - 不做加权总分：短板不会被平均掉。总分（满分 60，n/a 按比例减少）只看趋势。
 - 两名评审同一子项相差 ≥2 时暂取低分，标为待复核。由主流程回看双方证据，用 `--override <子项>=<分>:<理由>` 定分；机检封顶仍然生效。
 
 ## 流程
 
+截图、状态操作、证据检查和评审提示词都由脚本完成。主流程只写一份清单，不自己截图，也不手写评审提示词。
+下文的 `scripts/` 指 Quiet UI skill 目录下的脚本（如 `~/.claude/skills/quiet-ui/scripts/`），在被评项目根目录用绝对路径调用。
+
 所有命令在被评项目的根目录运行。证据放在 `ui-score/`（可重采，建议加入 `.gitignore`），趋势记在 `.quiet-ui/scores/`（团队要共享趋势时提交，否则也加入 `.gitignore`）。开评前告诉用户会写这两处；用户不要趋势记录时加 `--no-history`。
-每个页面一个目录，名字就是评分对象：
 
-```text
-ui-score/
-  settings/            verify-ui 输出 + brief.md + review-a.json + review-b.json → scorecard.md
-  orders/
-  summary.md           多页时生成的达标率表
+1. **写清单 `score.json`**　按需求列出要评的页面，以及每页要覆盖的状态（菜单展开、选中、空态、出错、侧栏打开等）。需求原文、委托方手测说明和真机截图也写进来。
+
+```json
+{
+  "requirement": "用户原话与验收边界",
+  "manual": "委托方手测说明，没有就省略",
+  "pages": [
+    { "name": "orders", "url": "http://localhost:3000/orders", "waitFor": "main",
+      "states": [
+        { "name": "filter-open", "steps": [{ "click": "#filter" }, { "wait": ".filter-menu" }] },
+        { "name": "empty", "steps": [{ "fill": "#search", "text": "不存在的单号" }, { "press": "Enter" }, { "wait": ".empty" }] }
+      ],
+      "extra": [{ "file": "shots/real-chrome.png", "source": "真机实拍", "note": "Windows Chrome 132，用户反馈的右栏" }] }
+  ]
+}
 ```
 
-1. **定目标**　页面或路由、视口、深浅主题、需求原文与验收边界。多页时列出全部入口。
-2. **机检**　`node scripts/verify-ui.mjs --url <页面> --out ui-score/<名字>`，再运行 `node scripts/score.mjs --brief ui-score/<名字>` 生成评分素材。
-3. **两名评审，互相隔离**　并行开两个零上下文子代理（Codex 用 [quiet_ui_scorer](../agents/quiet-ui-scorer.toml)），各自只读本页规则、需求、`brief.md` 与截图，**不读 `report.json`**，也看不到对方结果。返回的 JSON 原样存为 `review-a.json`、`review-b.json`。交付终审时，评审 A 由 `quiet_ui_reviewer` 兼任。
-4. **汇总**　`node scripts/score.mjs ui-score/<名字>`（多页把目录依次列出）。生成 `scorecard.md`、`scorecard.json`，并把本次结果追加到项目的 `.quiet-ui/scores/<名字>.jsonl` 作为趋势。
-5. **呈现**　把 `scorecard.md` 的结论、表格与问题清单原样给用户，不另行改写分数。有待复核分歧时先回看证据定分再呈现。
+   状态步骤支持 `click`、`hover`、`wait`、`scroll`（值为选择器）、`fill` + `text`、`press`（按键名）、`waitMs`，可用 `viewports` 限定在某些视口。只做桌面的页面写 `"desktopOnly": true`。
+   补充截图只能经 `extra` 登记，`source` 取「真机实拍 / 设计稿 / 旧版本 / 其他」。真机实拍优先；设计稿与旧版本只作参考，不当作当前成品打分。
+
+2. **准备证据**　`node scripts/score-prep.mjs score.json`。脚本逐页运行 verify-ui，在全新页面上执行每个状态的步骤并截图，复制并登记补充截图，生成 `brief.md`（含必看清单）和两份评审提示词 `prompt-a.md`、`prompt-b.md`，最后检查证据：截图空白、状态步骤失败、视口未完成、补充截图缺失或来源未写、目录里有未登记的图片，任一项都会阻止评分，先修正再重跑。
+3. **两名评审，互相隔离**　每页并行开两个零上下文子代理（Codex 用 [quiet_ui_scorer](../agents/quiet-ui-scorer.toml)），分别告诉它们「读取并严格执行 `ui-score/<页面>/prompt-a.md`」和「…`prompt-b.md`」。不要改写提示词，也不要附加对话内容。返回的 JSON 原样存为同目录的 `review-a.json`、`review-b.json`。交付终审时，评审 A 由 `quiet_ui_reviewer` 兼任，同样按 `prompt-a.md` 输出评分 JSON。
+4. **汇总**　`node scripts/score.mjs --manifest ui-score/manifest.json`。逐页生成 `scorecard.md`、`scorecard.json`；清单里缺证据或缺评审的页面按未达标计入达标率表 `summary.md`；趋势追加到 `.quiet-ui/scores/<页面>.jsonl`。
+5. **呈现**　把 `scorecard.md` 的结论、表格与问题清单原样给用户，不另行改写分数。有待复核分歧时先回看证据，用 `--override` 定分再呈现。
 6. 🔴 CHECKPOINT · 请用户勾选要修的问题。用户已说「直接改到过线」时，按问题清单从 P0 起修。
-7. **修与复评**　按[局部精修](revamp.md#局部精修--refine)修改，在相同数据、视口与主题下重新走第 2–4 步。最多两轮；仍未过线时报告剩余问题与需要的决定。
+7. **修与复评**　按[局部精修](revamp.md#局部精修--refine)修改，用同一份 `score.json` 重新走第 2–4 步。最多两轮；仍未过线时报告剩余问题与需要的决定。
 
-无法开子代理时，在同一会话依次以两个独立回合打分，报告首行写「⚠️ 降级：单上下文评分」。只有一份评审时，结论只作参考，不能判交付线。
-
-## 评审提示词
-
-```text
-你是 Quiet UI 的独立评分评审（评审 <A|B>）。只读，不修改任何文件，不打开浏览器，不运行构建。
-先完整阅读评分规则：<skill 目录>/references/scorecard.md。
-评分对象：<名字>。需求原文与验收边界：<粘贴用户原话>。<手测说明（如有）>
-素材目录：<ui-score/名字>。先读 brief.md，再逐张打开其中列出的截图，按原尺寸查看。不要读取 report.json。
-按十二个子项逐项打 1–5 分（可半分），每项写依据：截图文件名与区域，或 brief.md 中的实测项。
-不适用的子项写 na 与理由。看不到证据的地方不要猜，按规则最高给 3。
-只输出一个 JSON 代码块，格式如下，不要输出其他内容：
-{"reviewer":"<a|b>","items":{"content.accuracy":{"score":4,"evidence":"…"},"content.source":{"na":"…"},
- "content.completeness":{…},"understanding.logic":{…},"understanding.concision":{…},"understanding.hierarchy":{…},
- "visual.layout":{…},"visual.consistency":{…},"visual.color":{…},
- "interaction.reach":{…},"interaction.feedback":{"score":3,"evidence":"…","manual":"<引用的手测说明，没有则省略>"},"interaction.adapt":{…}},
- "issues":[{"item":"understanding.hierarchy","severity":"P0|P1|P2|P3","where":"截图与区域","problem":"…","fix":"最小修法"}]}
-issues 最多 8 条，按影响排序：P0 阻断任务，P1 明显妨碍，P2 影响品质，P3 细节。
-```
+无法开子代理时，在同一会话依次以两个独立回合执行两份提示词，报告首行写「⚠️ 降级：单上下文评分」。只有一份评审时，结论只作参考，不能判交付线。
 
 ## 用到生产里
 

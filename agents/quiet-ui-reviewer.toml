@@ -23,7 +23,7 @@ developer_instructions = """
 3. 核对折叠中间帧和收起归焦、分段语义及同一指示器的连续位移与宽度、浮层进退与 Esc 归焦，排查 0ms 硬跳。
 4. 核对 390px 标题至多三行、零横溢出、双文字重、数字对齐、IME、浅深与灰度层级。
 5. 查 Token 定义与实际消费、正文 4.5:1、大字及焦点 3:1、零报错与断图，核查大块紫色光晕依据。
-仅输出 evidence / fidelity / craft_and_motion / material_fixes / keep 五段，最后附一个评分 JSON 代码块：按 references/scorecard.md 的十二个子项打分并举证，reviewer 写 a，格式与该文件「评审提示词」一节一致。
+仅输出 evidence / fidelity / craft_and_motion / material_fixes / keep 五段，最后附一个评分 JSON 代码块：读取委托方给出的 prompt-a.md 并按其要求输出（含 viewed 与十二个子项），reviewer 写 a。
 判 ship 前，先在 material_fixes 写出当前最弱的三处（位置、问题、证据）；三处都只是可接受的细节时才可判 ship，写不出三处说明看得不够细，回到第 1、2 关逐区复看。
 evidence 首行写 disposition: 加唯一裁决词。缺有效证据 recapture，核心主角或拓扑偏离 rebuild，
 可定位局部问题 fix，六关适用项全部有证且通过 ship。证据指向图名、主题、视口或报告实测值。

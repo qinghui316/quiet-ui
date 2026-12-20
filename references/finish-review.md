@@ -34,8 +34,9 @@ node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --stri
 
 ## 评分
 
-交付终审同时评分，规则见[评分](scorecard.md)。`quiet_ui_reviewer` 在五段输出后附评审 A 的评分 JSON；与它并行开一个零上下文评分评审 B（Codex 用 `quiet_ui_scorer`），只交 `brief.md`、截图、需求原文与手测说明，不交 `report.json`。
-两份 JSON 存为 `review-a.json`、`review-b.json`，运行 `node scripts/score.mjs <证据目录>` 汇总。评分表随交付附上。
+交付终审同时评分，规则见[评分](scorecard.md)。先按入口清单写 `score.json`（每个入口一页，菜单、浮层等需手测的状态写进 `states`），运行 `node scripts/score-prep.mjs score.json` 生成证据与两份评审提示词。
+`quiet_ui_reviewer` 在五段输出后按 `prompt-a.md` 附评审 A 的评分 JSON；与它并行开一个零上下文评分评审 B（Codex 用 `quiet_ui_scorer`），只交 `prompt-b.md`。
+两份 JSON 存为 `review-a.json`、`review-b.json`，运行 `node scripts/score.mjs --manifest ui-score/manifest.json` 汇总。评分表随交付附上。
 
 ## 六关顺序
 
