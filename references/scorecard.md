@@ -21,7 +21,7 @@
 - **修改原则**　优先做减法：能删的不加，能合并的不新增。评审给的修法只是提示，从根上解决，不照抄去加徽标、色条、图标。不为过条目删掉有用信息或牺牲可用性。
 - **交付消息**　附上本轮评分表的结论行、对比上轮行、验收核对表与仍未解决的问题。不能只写「已自查」。
 - **评估现有页面**　用户说「打分、评分、体检、评估一下、做得怎么样、对比两版、达标率」时，同样走 score-prep → 评审 → score.mjs，但不改代码，评完把评分表交给用户勾选。用户说说不出哪里不对、或要改版已有页面时，可以主动提议先评一次基线分。
-- **评估整个项目**　先从路由、导航和组件里盘点全部页面与入口，逐页写进 `score.json`；评不到的页面（如打不开的桌面插件界面）写进 `notCovered` 并注明原因。汇总表会写明覆盖范围，不能用一页的结论代表整个项目。
+- **评估整个项目**　先从路由、导航和组件里盘点全部页面与入口，逐页写进 `score.json`；浏览器打不开的页面（如桌面应用、插件），用你自己的 Computer Use 进入真实界面截图后照常评分；连这样也到不了的才写进 `notCovered` 并注明原因。汇总表会写明覆盖范围，不能用一页的结论代表整个项目。
 
 ## 验收清单与设计规范 · 不漏用户的要求
 
@@ -124,15 +124,16 @@
         { "name": "filter-open", "steps": [{ "click": "#filter" }, { "wait": ".filter-menu" }] },
         { "name": "empty", "steps": [{ "fill": "#search", "text": "不存在的单号" }, { "press": "Enter" }, { "wait": ".empty" }] }
       ],
-      "extra": [{ "file": "shots/real-chrome.png", "source": "真机实拍", "note": "Windows Chrome 132，用户反馈的右栏" }] }
+      "extra": [{ "file": "shots/real-chrome.png", "note": "Windows Chrome 132，用户反馈的右栏" }] }
   ]
 }
 ```
 
-   状态步骤支持 `click`、`hover`、`wait`、`scroll`（值为选择器）、`fill` + `text`、`press`（按键名）、`waitMs`，可用 `viewports` 限定在某些视口。只做桌面的页面写 `"desktopOnly": true`。
-   补充截图只能经 `extra` 登记，`source` 取「真机实拍 / 设计稿 / 旧版本 / 其他」。真机实拍优先；设计稿与旧版本只作参考，不当作当前成品打分。
+   普通网页上的简单状态写成 `states` 步骤，由脚本在全新页面上截，每轮截到的状态完全一样，两轮才能对比。步骤支持 `click`、`hover`、`wait`、`scroll`（值为选择器）、`fill` + `text`、`press`（按键名）、`waitMs`，可用 `viewports` 限定在某些视口。只做桌面的页面写 `"desktopOnly": true`。
+   步骤写不出来的状态（要登录、拖拽、上传，或在桌面应用、插件里），用你自己的浏览器操控或 Computer Use 去截，怎么截由你决定。截好的图写进 `extra`，默认就是当前真实界面；`note` 里顺手写一句怎么到达这个状态，下一轮好截同一处。整页都打不开时，这一页不写 `url`，证据全部来自这些截图。
+   放进来的设计稿或旧版本截图标 `"reference": true`，评审只拿它对照，不当作当前成品打分。
 
-2. **准备证据**　`node scripts/score-prep.mjs score.json`。脚本逐页运行 verify-ui，在全新页面上执行每个状态的步骤并截图，复制并登记补充截图，生成 `brief.md`（含必看清单）和两份评审提示词 `prompt-a.md`、`prompt-b.md`，最后检查证据：截图空白、状态步骤失败、视口未完成、补充截图缺失或来源未写、目录里有未登记的图片，任一项都会阻止评分，先修正再重跑。
+2. **准备证据**　`node scripts/score-prep.mjs score.json`。脚本逐页运行 verify-ui，在全新页面上执行每个状态的步骤并截图，复制并登记补充截图，生成 `brief.md`（含必看清单）和两份评审提示词 `prompt-a.md`、`prompt-b.md`，最后检查证据：截图空白、状态步骤失败、视口未完成、补充截图文件缺失，任一项都会阻止评分，先修正再重跑。
 3. **两名评审，互相隔离**　每页并行开两个零上下文子代理（Codex 用 [quiet_ui_scorer](../agents/quiet-ui-scorer.toml)），分别告诉它们「读取并严格执行 `ui-score/<页面>/prompt-a.md`」和「…`prompt-b.md`」。不要改写提示词，也不要附加对话内容。返回的 JSON 原样存为同目录的 `review-a.json`、`review-b.json`。交付终审时，评审 A 由 `quiet_ui_reviewer` 兼任，同样按 `prompt-a.md` 输出评分 JSON。
 4. **汇总**　`node scripts/score.mjs --manifest ui-score/manifest.json`。逐页生成 `scorecard.md`、`scorecard.json`，首行写明第几轮和下一步；清单里缺证据或缺评审的页面按未达标计入达标率表 `summary.md`；趋势追加到 `.quiet-ui/scores/<页面>.jsonl`。
 5. **呈现**　把 `scorecard.md` 的结论、表格与问题清单原样给用户，不另行改写分数。有待复核分歧时先回看证据，用 `--override` 定分再呈现。

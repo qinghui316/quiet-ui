@@ -6,9 +6,10 @@
 //
 // score.json
 // { "requirement": "需求原文与验收边界", "manual": "委托方手测说明（可省）", "theme": "both", "viewports": "1440x900,390x844", "desktopOnly": false,
-//   "pages": [{ "name": "orders", "url": "http://localhost:3000/orders", "waitFor": "main",
+//   "pages": [{ "name": "orders", "url": "http://localhost:3000/orders", "waitFor": "main",   // omit url when only Computer Use can reach the page
 //               "states": [{ "name": "filter-open", "steps": [{ "click": "#filter" }, { "wait": ".filter-menu" }] }],
-//               "extra": [{ "file": "shots/real.png", "source": "真机实拍", "note": "Chrome 132 Windows" }] }] }
+//               "extra": [{ "file": "shots/real.png", "note": "到达路径，可省" }, { "file": "shots/old.png", "reference": true }] }] }
+// Screenshots in "extra" count as the current product unless marked "reference": true (designs, older versions).
 // Page fields override the top-level requirement, manual, theme, viewports and desktopOnly.
 // "requirement" holds the user's own words for this task. "acceptance": [{ "id"?, "text", "quote": "用户原话出处" }] lists what this
 //   task must achieve; set it at the top level or per page. Lasting taste lives in the project's design spec: score-prep reads the
@@ -21,11 +22,10 @@ import { spawn } from 'node:child_process';
 import { join, basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { writeBrief, evidenceFiles, loadExtras, ITEMS, REFERENCE_ONLY } from './score.mjs';
+import { writeBrief, evidenceFiles, loadExtras, ITEMS, isReference } from './score.mjs';
 
 const scripts = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const skill = dirname(scripts);
-const SOURCES = ['真机实拍', ...REFERENCE_ONLY, '其他'];
 const INVALID = /^(Incomplete capture or audit|Capture looks blank|State capture failed)/;
 const RULE = /^\s*[-*]\s*(偏好|禁令)\s*[:：]\s*(.+)$/;
 
@@ -60,7 +60,7 @@ ${shots.map(f => `- ${join(dir, f)}`).join('\n')}
 
 不要读取 report.json、evidence-check.md、prompt-*.md、rounds/ 或其他评审的结果。
 评分标准以 scorecard.md「维度与子项」为准，审美在其中：比例与留白、同一视觉语言、光学克制、不堆装饰都要看。
-标为「设计稿」「旧版本」的补充截图只作参考，不能当作当前成品的证据；当前成品以 verify-ui 采集的截图和真机实拍为准。
+brief.md 里标为「参考图」的补充截图只作对照，不能当作当前成品的证据；其余截图都是当前真实界面。
 
 按十二个子项逐项打 1–5 分（可半分），每项写依据：截图文件名与区域，或 brief.md 中的实测项、手测说明。不适用的子项写 na 与理由。看不到证据的地方不猜，最高给 3。
 ${extraTasks.map((t, i) => `${i + 4}. ${t}`).join('\n')}
@@ -100,12 +100,12 @@ async function main() {
   const names = new Set();
   for (const p of manifest.pages ?? []) {
     if (!/^[\w-]+$/.test(p.name ?? '') || names.has(p.name)) throw new Error('Page names must be unique and use letters, digits, - or _: ' + p.name);
-    if (!p.url) throw new Error('Page needs a url: ' + p.name);
+    if (!p.url && !p.extra?.length) throw new Error(`Page ${p.name} needs a url, or screenshots in extra captured with your own browser or Computer Use`);
     names.add(p.name);
   }
   if (!names.size) throw new Error('score.json lists no pages');
   await mkdir(out, { recursive: true });
-  const summary = [];
+  const summary = [], notices = [];
   for (const page of manifest.pages) {
     const dir = join(out, page.name), problems = [];
     let info = null;
@@ -146,13 +146,16 @@ async function main() {
     const extras = [];
     for (const e of page.extra ?? []) {
       const src = resolve(base, e.file), file = basename(src);
-      if (!SOURCES.includes(e.source)) problems.push(`补充截图 ${file} 的来源需写明：${SOURCES.join(' / ')}`);
       if (!(await exists(src))) { problems.push(`补充截图不存在：${src}`); continue; }
       if (resolve(dir, file) !== src) await copyFile(src, join(dir, file));
-      extras.push({ file, source: e.source ?? '未写明', note: e.note ?? '' });
+      extras.push({ file, reference: isReference(e), note: e.note ?? '' });
     }
     await writeFile(join(dir, 'extra.json'), JSON.stringify(extras, null, 2) + '\n');
-    if (!values['skip-capture']) await capture(page, dir, base, opts);
+    if (!page.url) {
+      // No browser-reachable URL (desktop app, plugin): the evidence is the agent's own registered screenshots.
+      await writeFile(join(dir, 'report.json'), JSON.stringify({ generatedAt: new Date().toISOString(), url: null, agentOnly: true,
+        captures: [], runs: [], summary: { pass: 0, warn: 0, fail: 0 }, complete: true }, null, 2) + '\n');
+    } else if (!values['skip-capture']) await capture(page, dir, base, opts);
     const report = JSON.parse(await readFile(join(dir, 'report.json'), 'utf8').catch(() => 'null'));
     if (!report) {
       problems.push('没有 report.json：verify-ui 未能完成');
@@ -165,7 +168,7 @@ async function main() {
       }
       const known = new Set(shots);
       const strays = (await readdir(dir)).filter(f => /\.(png|jpe?g|webp)$/i.test(f) && !known.has(f));
-      if (strays.length) problems.push(`目录里有未登记的图片：${strays.join('、')}。是证据就写进 extra 并注明来源，否则移走`);
+      if (strays.length) notices.push(`${page.name}：目录里有 ${strays.length} 张未登记的图片（${strays.join('、')}），评审不会看到；要当证据就写进 extra`);
       info = { shots: shots.length, states: report.runs.flatMap(r => r.states ?? []).filter(s => s.ok).length, round, reqs: pageItems.length };
     }
     // Prompts exist only for valid evidence, so nobody can start reviewers on a failed capture.
@@ -182,6 +185,7 @@ async function main() {
   await writeFile(join(out, 'manifest.json'), JSON.stringify({ generatedAt: new Date().toISOString(), source: manifestFile,
     pages: manifest.pages.map(p => ({ name: p.name, dir: p.name, desktopOnly: p.desktopOnly ?? manifest.desktopOnly ?? false })),
     notCovered: manifest.notCovered ?? [] }, null, 2) + '\n');
+  for (const n of notices) console.log('提示：' + n);
   const blocked = summary.filter(s => s.problems);
   if (!rules.length && !(manifest.acceptance?.length || manifest.pages.some(p => p.acceptance?.length))) console.log('提示：score.json 没有 acceptance，DESIGN.md 也没有「用户偏好与禁令」，评审只能按 12 项评分，无法逐条核对用户的要求。');
   for (const s of summary.filter(s => !s.problems)) console.log(`${s.name}: 第 ${s.round} 轮 · ${s.shots} 张截图（含 ${s.states} 个状态）· 验收 ${s.reqs} 条`);

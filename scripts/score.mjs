@@ -24,6 +24,8 @@ export const DIMENSIONS = [
 ];
 export const ITEMS = DIMENSIONS.flatMap(d => d.items.map(([k, name]) => ({ id: d.key + '.' + k, name, dim: d.key })));
 export const REFERENCE_ONLY = ['设计稿', '旧版本'];
+// An extra screenshot is the current product unless flagged; the older source labels 设计稿 / 旧版本 still count as reference.
+export const isReference = e => e.reference === true || REFERENCE_ONLY.includes(e.source);
 const SEVERITY = ['P0', 'P1', 'P2', 'P3'];
 const PROBE = /(motion and focus|motion and Escape|selection and slide|toggle state and return)$/;
 const INVALID_EVIDENCE = /^(Incomplete capture or audit|Capture looks blank|State capture failed)/;
@@ -61,7 +63,8 @@ export function machineCaps(report, { desktopOnly = false } = {}) {
   rule(/^mobile heading lines$/, 'warn', 'interaction.adapt', 3, '窄屏标题超过 3 行');
   rule(/^Wide viewport buttons substantially taller/, null, 'interaction.adapt', 3, '桌面控件无依据地大过触屏');
   rule(/^Global !important 0\.01ms/, null, 'interaction.adapt', 3, '减弱动态被全局 0.01ms 抹平');
-  if (!desktopOnly && !report.runs.some(narrow)) add('interaction.adapt', 2, '缺少 390px 窄屏证据（需求明确只做桌面时加 --desktop-only）');
+  // Agent-only pages have no machine runs; reviewers judge adaptation from the registered screenshots instead.
+  if (!desktopOnly && report.runs.length && !report.runs.some(narrow)) add('interaction.adapt', 2, '缺少 390px 窄屏证据（需求明确只做桌面时加 --desktop-only）');
   return caps;
 }
 
@@ -209,7 +212,7 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
     : round >= maxRounds ? '交给用户决定：已到轮次上限'
     : !progress ? '交给用户决定：本轮没有进展' : '继续修';
   return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
-    missing, machineFails: [...new Set(machineFails)], pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
+    missing, machineFails: [...new Set(machineFails)], agentOnly: !!report.agentOnly, pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
     requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, round, maxRounds, next,
     compare: prevCard ? { total: [prevCard.total, total], requirementsMet: [prevCard.requirementsMet ?? 0, reqMet], p01: [prevCard.p01 ?? null, p01],
       dims: Object.fromEntries(dims.filter(d => !d.na).map(d => [d.name, [prevCard.dims?.find(x => x.key === d.key)?.score ?? null, d.score]])) } : null };
@@ -234,6 +237,7 @@ function renderCard(target, s, trend) {
   if (trend.length > 1) lines.push(`趋势（近 ${trend.length} 次）：${trend.map(t => `${fmt(t.total)}/${t.max}`).join(' → ')}`);
   else lines.push('趋势：首次评分');
   if (s.machineFails.length) lines.push(`机检 fail：${s.machineFails.join('、')}`);
+  if (s.agentOnly) lines.push('本页浏览器打不开，没有机检：结论只依据代理截的真实界面截图。');
   if (s.regressions.length) lines.push(`本轮退步：${s.regressions.join('；')}`);
   if (!s.ship && !s.incomplete) lines.push(`未过交付线：${s.blockers.join('；')}`);
   lines.push('', '| 维度 | 子项 | 分 | 判定 | 依据与说明 |', '| --- | --- | --- | --- | --- |');
@@ -292,7 +296,8 @@ export async function writeBrief(dir) {
   const extras = await loadExtras(dir), requirement = await readOptional(join(dir, 'requirement.md')), manual = await readOptional(join(dir, 'manual.md'));
   const lines = ['# 评分素材', '', '逐张打开下列全部截图，按原尺寸查看，按 references/scorecard.md 的量法与锚点给分。', ''];
   if (requirement) lines.push('## 需求原文与验收边界', '', requirement, '');
-  lines.push('## 页面截图（verify-ui 采集）', '');
+  if (report.agentOnly) lines.push('本页浏览器打不开，没有 verify-ui 机检。证据全部来自委托方截的真实界面，见「补充截图」。', '');
+  if (report.runs.length) lines.push('## 页面截图（verify-ui 采集）', '');
   for (const run of report.runs) {
     const base = run.frames.filter(f => !f.state);
     lines.push(`- ${run.width}×${run.height} ${run.theme}：${base.map(f => `${f.file}（scrollY ${f.y}）`).join('、') || '无'}`);
@@ -301,8 +306,8 @@ export async function writeBrief(dir) {
   const failed = report.runs.flatMap(run => (run.states ?? []).filter(s => !s.ok).map(s => `- ${s.name} · ${run.width}×${run.height} ${run.theme}：未能截到（${s.error}）`));
   if (states.length || failed.length) lines.push('', '## 状态截图（按清单步骤操作后采集）', '', ...states, ...failed);
   if (extras.length) {
-    lines.push('', '## 补充截图（委托方提供）', '');
-    for (const e of extras) lines.push(`- ${e.file} · ${e.source}${e.note ? ' · ' + e.note : ''}${REFERENCE_ONLY.includes(e.source) ? ' · 只作参考，不能当作当前成品的证据' : ''}`);
+    lines.push('', '## 补充截图', '');
+    for (const e of extras) lines.push(`- ${e.file}${e.note ? ' · ' + e.note : ''}${isReference(e) ? ' · 参考图（设计稿或旧版本），不能当作当前成品的证据' : ' · 当前真实界面'}`);
   }
   lines.push('', '## 交互实测', '');
   const probes = report.runs.flatMap(run => run.checks.filter(c => PROBE.test(c.name))
