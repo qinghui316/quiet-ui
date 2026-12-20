@@ -10,7 +10,12 @@
 //               "states": [{ "name": "filter-open", "steps": [{ "click": "#filter" }, { "wait": ".filter-menu" }] }],
 //               "extra": [{ "file": "shots/real.png", "source": "真机实拍", "note": "Chrome 132 Windows" }] }] }
 // Page fields override the top-level requirement, manual, theme, viewports and desktopOnly.
-import { readFile, writeFile, readdir, mkdir, copyFile, rm, access } from 'node:fs/promises';
+// "requirement" holds the user's own words for this task. "acceptance": [{ "id"?, "text", "quote": "用户原话出处" }] lists what this
+//   task must achieve; set it at the top level or per page. Lasting taste lives in the project's design spec: score-prep reads the
+//   「用户偏好与禁令」 section of DESIGN.md (or the file named by "design") and hands each line to the reviewers as a rule to check.
+// "maxRounds": rounds of score → fix before handing open items to the user (default 3). "notCovered": [{ "name", "reason" }] pages not evaluated.
+// Running prep again on a scored page archives the round to <page>/rounds/round-N/ and hands its issues to the next reviewers.
+import { readFile, writeFile, readdir, mkdir, copyFile, rm, access, rename } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join, basename, dirname, resolve } from 'node:path';
@@ -22,30 +27,53 @@ const scripts = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const skill = dirname(scripts);
 const SOURCES = ['真机实拍', ...REFERENCE_ONLY, '其他'];
 const INVALID = /^(Incomplete capture or audit|Capture looks blank|State capture failed)/;
+const RULE = /^\s*[-*]\s*(偏好|禁令)\s*[:：]\s*(.+)$/;
 
-function prompt(reviewer, name, dir, shots) {
+/* Lines like 「- 偏好：能用图形表达的不用文字（用户原话：「……」）」 under a heading named 用户偏好与禁令. */
+function designRules(markdown) {
+  const rules = [];
+  let inside = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^#{1,6}\s/.test(line)) { inside = /用户偏好与禁令/.test(line); continue; }
+    const m = inside && line.match(RULE);
+    if (!m) continue;
+    const quote = m[2].match(/「([^」]+)」/)?.[1] ?? '';
+    rules.push({ id: `D${rules.length + 1}`, kind: m[1], text: m[2].replace(/[（(]\s*(用户)?原话[:：]?\s*「[^」]*」\s*[）)]/, '').trim(), quote });
+  }
+  return rules;
+}
+
+function prompt(reviewer, name, dir, shots, { reqIds = [], prevIds = [] } = {}) {
   const items = ITEMS.map(i => `"${i.id}":{"score":…,"evidence":"…"}`).join(',');
+  const extraTasks = [];
+  if (reqIds.length) extraTasks.push(`验收核对：brief.md「验收清单」的每一条（含设计规范里的偏好与禁令）判定 met（达成）/ partial（部分）/ unmet（未达成）/ na（与本页无关），写依据。这是交付的硬条件，不能因为 12 项分数高就放过。`);
+  extraTasks.push(`找漏项：通读 brief.md「需求原文与验收边界」，凡是用户提出、与本页有关、验收清单里却没有的要求，写进 missedRequirements 并引用原话。没有就写空数组。`);
+  if (prevIds.length) extraTasks.push(`复核上一轮：brief.md「上一轮问题」的每一条判定 resolved（已解决）/ partial（部分）/ unresolved（未解决），写依据。`);
+  const json = [`"reviewer":"${reviewer}"`, `"viewed":{${shots.map(f => `"${f}":"…"`).join(',')}}`, `"items":{${items}}`];
+  if (reqIds.length) json.push(`"requirements":{${reqIds.map(id => `"${id}":{"status":"met|partial|unmet|na","evidence":"…"}`).join(',')}}`);
+  json.push(`"missedRequirements":[{"quote":"用户原话","why":"为什么属于本页、清单里缺了什么"}]`);
+  if (prevIds.length) json.push(`"previous":{${prevIds.map(id => `"${id}":{"status":"resolved|partial|unresolved","evidence":"…"}`).join(',')}}`);
+  json.push(`"issues":[{"item":"子项键名","severity":"P0|P1|P2|P3","where":"截图文件名与区域","problem":"…","fix":"最小修法"}]`);
   return `你是 Quiet UI 的独立评分评审（评审 ${reviewer.toUpperCase()}），评分对象：${name}。
 只读：不修改任何文件，不打开浏览器，不运行构建，不读源代码。
 
 1. 完整阅读评分规则：${join(skill, 'references', 'scorecard.md')}
-2. 阅读素材说明：${join(dir, 'brief.md')}。需求原文、委托方手测说明和补充截图的来源都在里面。
+2. 阅读素材说明：${join(dir, 'brief.md')}。需求原文、验收清单、上一轮问题、委托方手测说明和补充截图的来源都在里面。
 3. 逐张打开下列全部截图，按原尺寸查看：
 ${shots.map(f => `- ${join(dir, f)}`).join('\n')}
 
-不要读取 report.json、evidence-check.md、prompt-*.md 或其他评审的结果。
+不要读取 report.json、evidence-check.md、prompt-*.md、rounds/ 或其他评审的结果。
 标为「设计稿」「旧版本」的补充截图只作参考，不能当作当前成品的证据；当前成品以 verify-ui 采集的截图和真机实拍为准。
 
 按十二个子项逐项打 1–5 分（可半分），每项写依据：截图文件名与区域，或 brief.md 中的实测项、手测说明。不适用的子项写 na 与理由。看不到证据的地方不猜，最高给 3。
+${extraTasks.map((t, i) => `${i + 4}. ${t}`).join('\n')}
 manualPass 只在委托方手测说明明确写了该交互已测且通过时写 true，并在 manual 里引用原文。手测发现的问题写进 evidence，不写 manualPass。
 viewed 必须为上面每一个文件写一句你实际看到的内容，漏一个就不能判交付线。
+issues 写本轮仍存在的问题（包括上一轮未解决的），按影响排序，最多 10 条：P0 阻断任务，P1 明显妨碍或违背用户需求，P2 影响品质，P3 细节。
 
 只输出一个 JSON 代码块，不输出其他内容：
-{"reviewer":"${reviewer}","viewed":{${shots.map(f => `"${f}":"…"`).join(',')}},
- "items":{${items}},
- "issues":[{"item":"子项键名","severity":"P0|P1|P2|P3","where":"截图文件名与区域","problem":"…","fix":"最小修法"}]}
+{${json.join(',\n ')}}
 交互反馈子项有委托方手测依据时，可写成 {"score":…,"evidence":"…","manual":"引用手测原文","manualPass":true}。不适用的子项写成 {"na":"理由"}。
-issues 最多 8 条，按影响排序：P0 阻断任务，P1 明显妨碍，P2 影响品质，P3 细节。
 `;
 }
 
@@ -65,6 +93,12 @@ async function main() {
   const manifestFile = resolve(positionals[0]), base = dirname(manifestFile);
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
   const out = resolve(values.out ?? 'ui-score');
+  const designFile = manifest.design ? resolve(base, manifest.design) : join(base, 'DESIGN.md');
+  const design = await readFile(designFile, 'utf8').catch(() => null);
+  const specProblems = [];
+  if (manifest.design && design == null) specProblems.push(`设计规范不存在：${designFile}`);
+  const rules = design ? designRules(design) : [];
+  const maxRounds = manifest.maxRounds ?? 3;
   const names = new Set();
   for (const p of manifest.pages ?? []) {
     if (!/^[\w-]+$/.test(p.name ?? '') || names.has(p.name)) throw new Error('Page names must be unique and use letters, digits, - or _: ' + p.name);
@@ -78,6 +112,33 @@ async function main() {
     const dir = join(out, page.name), problems = [];
     let info = null;
     await mkdir(dir, { recursive: true });
+    problems.push(...specProblems);
+    // A scored round is archived whole; its merged issues become the next reviewers' checklist.
+    const scored = JSON.parse((await readFile(join(dir, 'scorecard.json'), 'utf8').catch(() => '')) || 'null');
+    let round = 1, previous = [];
+    if (scored) {
+      round = (scored.round ?? 1) + 1;
+      const archive = join(dir, 'rounds', `round-${round - 1}`);
+      await mkdir(archive, { recursive: true });
+      for (const f of (await readdir(dir)).filter(f => f !== 'rounds')) await rename(join(dir, f), join(archive, f));
+      previous = (scored.issues ?? []).map((issue, i) => ({ id: `I${i + 1}`, ...issue }));
+    } else {
+      const prior = JSON.parse((await readFile(join(dir, 'round.json'), 'utf8').catch(() => '')) || 'null');
+      if (prior) { round = prior.round; previous = JSON.parse((await readFile(join(dir, 'previous.json'), 'utf8').catch(() => '')) || '[]'); }
+      for (const f of (await readdir(dir)).filter(f => /^(review-.+\.json|scorecard\.(md|json))$/.test(f))) await rm(join(dir, f), { force: true });
+    }
+    const acceptance = (page.acceptance ?? manifest.acceptance ?? []).map((a, i) => ({ id: a.id ?? `A${i + 1}`, kind: '需求', text: a.text, quote: a.quote ?? '' }));
+    const seen = new Set();
+    for (const a of acceptance) {
+      if (!/^[\w-]+$/.test(a.id) || seen.has(a.id)) problems.push(`验收条目编号重复或不合法：${a.id}`);
+      if (!String(a.text ?? '').trim()) problems.push(`验收条目 ${a.id} 没有内容`);
+      if (!String(a.quote).trim()) problems.push(`验收条目 ${a.id} 缺少用户原话出处（quote）`);
+      seen.add(a.id);
+    }
+    const pageItems = [...acceptance, ...rules];
+    await writeFile(join(dir, 'checklist.json'), JSON.stringify({ items: pageItems }, null, 2) + '\n');
+    await writeFile(join(dir, 'previous.json'), JSON.stringify(previous, null, 2) + '\n');
+    await writeFile(join(dir, 'round.json'), JSON.stringify({ round, maxRounds }, null, 2) + '\n');
     const requirement = page.requirement ?? manifest.requirement, manual = page.manual ?? manifest.manual;
     const desktopOnly = page.desktopOnly ?? manifest.desktopOnly ?? false;
     const opts = { theme: page.theme ?? manifest.theme ?? 'both', viewports: page.viewports ?? manifest.viewports ?? (desktopOnly ? '1440x900' : '1440x900,390x844') };
@@ -109,12 +170,13 @@ async function main() {
       const known = new Set(shots);
       const strays = (await readdir(dir)).filter(f => /\.(png|jpe?g|webp)$/i.test(f) && !known.has(f));
       if (strays.length) problems.push(`目录里有未登记的图片：${strays.join('、')}。是证据就写进 extra 并注明来源，否则移走`);
-      info = { shots: shots.length, states: report.runs.flatMap(r => r.states ?? []).filter(s => s.ok).length };
+      info = { shots: shots.length, states: report.runs.flatMap(r => r.states ?? []).filter(s => s.ok).length, round, reqs: pageItems.length, prev: previous.length };
     }
     // Prompts exist only for valid evidence, so nobody can start reviewers on a failed capture.
     for (const r of ['a', 'b']) {
       if (problems.length || !info) await rm(join(dir, `prompt-${r}.md`), { force: true });
-      else await writeFile(join(dir, `prompt-${r}.md`), prompt(r, page.name, dir, evidenceFiles(report, await loadExtras(dir))));
+      else await writeFile(join(dir, `prompt-${r}.md`), prompt(r, page.name, dir, evidenceFiles(report, await loadExtras(dir)),
+        { reqIds: pageItems.map(x => x.id), prevIds: previous.map(x => x.id) }));
     }
     await writeFile(join(dir, 'evidence-check.md'), problems.length
       ? `# 证据检查：未通过\n\n${problems.map(p => '- ' + p).join('\n')}\n\n修正后重新运行 score-prep，再开评审。\n`
@@ -122,9 +184,11 @@ async function main() {
     summary.push(problems.length ? { name: page.name, problems } : { name: page.name, ...info });
   }
   await writeFile(join(out, 'manifest.json'), JSON.stringify({ generatedAt: new Date().toISOString(), source: manifestFile,
-    pages: manifest.pages.map(p => ({ name: p.name, dir: p.name, desktopOnly: p.desktopOnly ?? manifest.desktopOnly ?? false })) }, null, 2) + '\n');
+    pages: manifest.pages.map(p => ({ name: p.name, dir: p.name, desktopOnly: p.desktopOnly ?? manifest.desktopOnly ?? false })),
+    notCovered: manifest.notCovered ?? [] }, null, 2) + '\n');
   const blocked = summary.filter(s => s.problems);
-  for (const s of summary.filter(s => !s.problems)) console.log(`${s.name}: ${s.shots} 张截图（含 ${s.states} 个状态）`);
+  if (!rules.length && !(manifest.acceptance?.length || manifest.pages.some(p => p.acceptance?.length))) console.log('提示：score.json 没有 acceptance，DESIGN.md 也没有「用户偏好与禁令」，评审只能按 12 项评分，无法逐条核对用户的要求。');
+  for (const s of summary.filter(s => !s.problems)) console.log(`${s.name}: 第 ${s.round} 轮 · ${s.shots} 张截图（含 ${s.states} 个状态）· 验收 ${s.reqs} 条 · 上一轮问题 ${s.prev} 条`);
   for (const s of blocked) console.log(`${s.name}: 证据未通过\n  - ${s.problems.join('\n  - ')}`);
   if (blocked.length) {
     console.log('\n先修正上面的问题并重新运行 score-prep，再开评审。');

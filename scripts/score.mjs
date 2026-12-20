@@ -106,8 +106,24 @@ function combine(reviews, overrides) {
   return result;
 }
 
+const REQ_RANK = { met: 0, partial: 1, unmet: 2 };
+const PREV_RANK = { resolved: 0, partial: 1, unresolved: 2 };
+const STATUS_TEXT = { met: '达成', partial: '部分', unmet: '未达成', na: '不适用', unanswered: '评审未答', resolved: '已解决', unresolved: '未解决' };
+
+/* Each reviewer judges every checklist line; the worse verdict stands, and an unanswered line counts against delivery. */
+function judge(entries, list, field, rank) {
+  return list.map(entry => {
+    const answers = entries.map(r => ({ reviewer: r.reviewer, ...(r[field]?.[entry.id] ?? {}) }));
+    const given = answers.filter(a => a.status && a.status !== 'na');
+    const unanswered = answers.filter(a => !a.status).map(a => a.reviewer);
+    const worst = given.reduce((w, a) => (!w || (rank[a.status] ?? 2) > (rank[w.status] ?? 2) ? a : w), null);
+    const status = unanswered.length ? 'unanswered' : !given.length ? 'na' : (worst.status in rank ? worst.status : Object.keys(rank).at(-1));
+    return { ...entry, status, evidence: worst?.evidence ?? '', byReviewer: Object.fromEntries(answers.map(a => [a.reviewer, a.status ?? '未答'])) };
+  });
+}
+
 export function scoreTarget(report, reviews, overrides = {}, options = {}) {
-  const { expected = [], hasManual = false } = options;
+  const { expected = [], hasManual = false, requirements = [], previous = [], round = 1, maxRounds = 3, prevCard = null } = options;
   const invalid = [...new Set(report.runs.flatMap(r => r.checks.filter(c => c.status === 'fail' && INVALID_EVIDENCE.test(c.name)).map(c => c.name)))];
   const incomplete = report.complete === false || invalid.length > 0;
   const coverage = reviews.map(r => ({ reviewer: r.reviewer, missed: expected.filter(f => cut(r.viewed?.[f], 200).length < 4) }));
@@ -167,9 +183,34 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   for (const c of coverageGaps) blockers.push(`评审 ${c.reviewer} 漏看 ${c.missed.length} 张截图`);
   const serious = merged.filter(i => i.severity === 'P0' || i.severity === 'P1');
   if (serious.length) blockers.push(`问题清单仍有 ${serious.length} 条 P0/P1`);
+  const reqs = judge(reviews, requirements, 'requirements', REQ_RANK);
+  const reqApplicable = reqs.filter(r => r.status !== 'na'), reqMet = reqApplicable.filter(r => r.status === 'met').length;
+  const reqOpen = reqApplicable.filter(r => r.status !== 'met');
+  if (reqOpen.length) blockers.push(`验收条目未全部达成：${reqOpen.map(r => `${r.id}（${STATUS_TEXT[r.status] ?? r.status}）`).join('、')}`);
+  const missed = [];
+  for (const r of reviews) for (const m of r.missedRequirements ?? []) {
+    const key = cut(m.quote, 400).replace(/[\s，。、,.!?！？]/g, '');
+    if (!key) continue;
+    const twin = missed.find(x => x.key.includes(key.slice(0, 12)) || key.includes(x.key.slice(0, 12)));
+    if (twin) { if (twin.reviewer !== r.reviewer) twin.confirmed = true; continue; }
+    missed.push({ key, quote: m.quote, why: m.why ?? '', reviewer: r.reviewer });
+  }
+  if (missed.length) blockers.push(`验收清单漏了 ${missed.length} 条用户提过的要求，补进 acceptance 后重评`);
+  const prevChecks = judge(reviews, previous, 'previous', PREV_RANK);
+  const prevOpen = prevChecks.filter(p => p.status !== 'resolved' && p.status !== 'na' && (p.severity === 'P0' || p.severity === 'P1'));
+  if (prevOpen.length) blockers.push(`上一轮 P0/P1 未解决：${prevOpen.map(p => p.id).join('、')}`);
   const ship = !blockers.length;
+  const p01 = serious.length;
+  const progress = !prevCard || total > prevCard.total || reqMet > (prevCard.requirementsMet ?? 0) || p01 < (prevCard.p01 ?? Infinity)
+    || prevChecks.some(p => p.status === 'resolved');
+  const next = incomplete ? '补证据后重评' : ship ? '可交付' : round >= maxRounds ? '交给用户决定：已到轮次上限'
+    : !progress ? '交给用户决定：本轮没有进展' : '继续修';
   return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
-    missing, machineFails: [...new Set(machineFails)], pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer) };
+    missing, machineFails: [...new Set(machineFails)], pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
+    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, missed: missed.map(({ key, ...m }) => m),
+    previousChecks: prevChecks, p01, round, maxRounds, next,
+    compare: prevCard ? { total: [prevCard.total, total], requirementsMet: [prevCard.requirementsMet ?? 0, reqMet], p01: [prevCard.p01 ?? null, p01],
+      dims: Object.fromEntries(dims.filter(d => !d.na).map(d => [d.name, [prevCard.dims?.find(x => x.key === d.key)?.score ?? null, d.score]])) } : null };
 }
 
 function renderCard(target, s, trend) {
@@ -181,7 +222,13 @@ function renderCard(target, s, trend) {
   if (s.missing.length) lines.push(`> ⚠️ 评审缺项：${s.missing.join('、')}。补齐后重新汇总。`, '');
   const passed = s.dims.filter(d => !d.na && d.pass).length, applicable = s.dims.filter(d => !d.na).length;
   const verdict = s.incomplete ? 'recapture' : s.ship ? '过交付线' : s.pass ? '达标，未过交付线' : '未达标';
-  lines.push(`**结论：${verdict}**（${passed}/${applicable} 维度达标）· 总分 ${fmt(s.total)} / ${s.max}${s.naCount ? `（${s.naCount} 项 n/a）` : ''}`);
+  lines.push(`**第 ${s.round} 轮 · 下一步：${s.next}**`, '');
+  lines.push(`**结论：${verdict}**（${passed}/${applicable} 维度达标）· 总分 ${fmt(s.total)} / ${s.max}${s.naCount ? `（${s.naCount} 项 n/a）` : ''}` +
+    (s.requirementsTotal ? ` · 验收达成 ${s.requirementsMet}/${s.requirementsTotal}` : ' · 无验收清单') + ` · P0/P1 ${s.p01} 条`);
+  if (s.compare) {
+    const arrow = ([a, b]) => `${a == null ? '—' : fmt(a)} → ${fmt(b)}`;
+    lines.push(`对比上轮：总分 ${arrow(s.compare.total)} · 验收达成 ${arrow(s.compare.requirementsMet)} · P0/P1 ${arrow(s.compare.p01)} · ${Object.entries(s.compare.dims).map(([n, v]) => `${n} ${arrow(v)}`).join(' · ')}`);
+  }
   if (trend.length > 1) lines.push(`趋势（近 ${trend.length} 次）：${trend.map(t => `${fmt(t.total)}/${t.max}`).join(' → ')}`);
   else lines.push('趋势：首次评分');
   if (s.machineFails.length) lines.push(`机检 fail：${s.machineFails.join('、')}`);
@@ -205,17 +252,30 @@ function renderCard(target, s, trend) {
     }
     lines.push('');
   }
+  if (s.requirements.length) {
+    lines.push('## 验收核对', '', '| 编号 | 类型 | 条目 | 判定 | 依据 |', '| --- | --- | --- | --- | --- |');
+    for (const r of s.requirements) lines.push(`| ${r.id} | ${r.kind ?? ''} | ${cut(r.text, 60)} | ${STATUS_TEXT[r.status] ?? r.status} | ${cut(r.evidence, 90)} |`);
+    lines.push('');
+  }
+  if (s.missed.length) {
+    lines.push('## 验收清单漏掉的要求', '', ...s.missed.map(m => `- 「${cut(m.quote, 80)}」${m.confirmed ? '（双评审）' : ''}：${cut(m.why, 80)}`), '');
+  }
+  if (s.previousChecks.length) {
+    lines.push('## 上一轮问题复核', '', '| 编号 | 级别 | 问题 | 判定 | 依据 |', '| --- | --- | --- | --- | --- |');
+    for (const p of s.previousChecks) lines.push(`| ${p.id} | ${p.severity ?? ''} | ${cut(p.problem, 60)} | ${STATUS_TEXT[p.status] ?? p.status} | ${cut(p.evidence, 80)} |`);
+    lines.push('');
+  }
   const split = ITEMS.filter(i => s.items[i.id].disagreement);
   if (split.length) lines.push(`待复核分歧：${split.map(i => `${i.name}（${Object.entries(s.items[i.id].byReviewer).map(([r, v]) => r + ' ' + fmt(v)).join(' / ')}）`).join('、')}。回看证据后用 --override 定分。`, '');
   return lines.join('\n');
 }
 
-function renderBatch(rows, absent) {
+function renderBatch(rows, absent, notCovered = []) {
   const mark = d => (d.na ? '—' : d.pass ? '✓' : '✗');
-  const lines = ['# 批量评分', '', `| 样本 | ${DIMENSIONS.map(d => d.name).join(' | ')} | 总分 | 交付线 |`,
-    `| --- | ${DIMENSIONS.map(() => '---').join(' | ')} | --- | --- |`];
-  for (const { target, s } of rows) lines.push(`| ${target} | ${s.dims.map(mark).join(' | ')} | ${fmt(s.total)}/${s.max} | ${s.ship ? '✓' : '✗'} |`);
-  for (const { target, reason } of absent) lines.push(`| ${target} | ${DIMENSIONS.map(() => '缺').join(' | ')} | ${reason} | ✗ |`);
+  const lines = ['# 批量评分', '', `| 样本 | ${DIMENSIONS.map(d => d.name).join(' | ')} | 总分 | 验收 | 交付线 | 下一步 |`,
+    `| --- | ${DIMENSIONS.map(() => '---').join(' | ')} | --- | --- | --- | --- |`];
+  for (const { target, s } of rows) lines.push(`| ${target} | ${s.dims.map(mark).join(' | ')} | ${fmt(s.total)}/${s.max} | ${s.requirementsTotal ? `${s.requirementsMet}/${s.requirementsTotal}` : '—'} | ${s.ship ? '✓' : '✗'} | ${s.next} |`);
+  for (const { target, reason } of absent) lines.push(`| ${target} | ${DIMENSIONS.map(() => '缺').join(' | ')} | ${reason} | — | ✗ | 补证据或评审 |`);
   const all = rows.length + absent.length;
   const rate = key => {
     const list = rows.map(r => r.s.dims.find(d => d.key === key)).filter(d => !d.na);
@@ -223,8 +283,9 @@ function renderBatch(rows, absent) {
     return n ? `${(ok / n * 100).toFixed(1)}%（${ok}/${n}）` : '—';
   };
   const ships = rows.filter(r => r.s.ship).length;
-  lines.push(`| **达标率** | ${DIMENSIONS.map(d => rate(d.key)).join(' | ')} | | ${(ships / all * 100).toFixed(1)}%（${ships}/${all}） |`);
+  lines.push(`| **达标率** | ${DIMENSIONS.map(d => rate(d.key)).join(' | ')} | | | ${(ships / all * 100).toFixed(1)}%（${ships}/${all}） | |`);
   if (absent.length) lines.push('', `缺页面或缺评审的样本按未达标计入：${absent.map(a => a.target).join('、')}。`);
+  lines.push('', `覆盖范围：评了 ${rows.length + absent.length} 页${notCovered.length ? `；未评 ${notCovered.length} 页：${notCovered.map(n => `${n.name}（${n.reason}）`).join('、')}` : '。清单之外的页面不在本次结论内'}。`);
   return lines.join('\n') + '\n';
 }
 
@@ -254,6 +315,16 @@ export async function writeBrief(dir) {
   lines.push(...(probes.length ? [...new Set(probes)] : ['- 页面上没有可自动探测的折叠、分段或浮层；交互项只能依据截图与委托方的手测说明。']));
   lines.push('', `交互覆盖：${report.coverage?.interactionStatus ?? '未知'}`);
   lines.push('', '## 委托方手测说明', '', manual || '无。交互反馈相关子项不能写 manualPass。');
+  const ledger = JSON.parse((await readOptional(join(dir, 'checklist.json'))) || '{}');
+  const previous = JSON.parse((await readOptional(join(dir, 'previous.json'))) || '[]');
+  if (ledger.items?.length) {
+    lines.push('', '## 验收清单', '', '逐条核对。A 开头来自本次需求，D 开头来自项目 DESIGN.md 的用户偏好与禁令，同样是交付条件。', '');
+    for (const r of ledger.items) lines.push(`- ${r.id} · ${r.kind} · ${r.text}${r.quote ? `（用户原话：「${r.quote}」）` : ''}`);
+  }
+  if (previous.length) {
+    lines.push('', '## 上一轮问题', '', '逐条复核是否已解决。', '');
+    for (const p of previous) lines.push(`- ${p.id} · ${p.severity ?? ''} · ${p.where ?? ''}：${p.problem ?? ''}`);
+  }
   lines.push('', '## 必看清单', '', '评审 JSON 的 viewed 必须为下列每个文件写一句实际看到的内容：', '', ...evidenceFiles(report, extras).map(f => `- ${f}`));
   await writeFile(join(dir, 'brief.md'), lines.join('\n') + '\n');
   return join(dir, 'brief.md');
@@ -265,10 +336,12 @@ async function main() {
     summary: { type: 'string' }, 'desktop-only': { type: 'boolean' }, 'no-history': { type: 'boolean' } } });
   if (values.brief) return console.log(await writeBrief(values.brief));
   let targets = positionals.map(dir => ({ name: basename(resolve(dir)), dir, desktopOnly: !!values['desktop-only'] }));
+  let notCovered = [];
   if (values.manifest) {
     const manifest = JSON.parse(await readFile(values.manifest, 'utf8'));
     const root = dirname(resolve(values.manifest));
     targets = manifest.pages.map(p => ({ name: p.name, dir: resolve(root, p.dir ?? p.name), desktopOnly: !!p.desktopOnly || !!values['desktop-only'] }));
+    notCovered = manifest.notCovered ?? [];
   }
   if (!targets.length) {
     console.error('Usage: node scripts/score.mjs --manifest ui-score/manifest.json | node scripts/score.mjs <dir> [<dir> ...] [--override item=score:reason]');
@@ -295,10 +368,17 @@ async function main() {
     }
     if (!reviews.length) { absent.push({ target, reason: '缺评审' }); console.log(`${target}: no review-*.json`); continue; }
     const extras = await loadExtras(dir);
+    const ledger = JSON.parse((await readOptional(join(dir, 'checklist.json'))) || '{}');
+    const roundInfo = JSON.parse((await readOptional(join(dir, 'round.json'))) || '{}');
+    const round = roundInfo.round ?? 1;
+    const prevCard = round > 1 ? JSON.parse((await readOptional(join(dir, 'rounds', `round-${round - 1}`, 'scorecard.json'))) || 'null') : null;
     const s = scoreTarget(report, reviews, targets.length === 1 ? overrides : {},
-      { desktopOnly, expected: evidenceFiles(report, extras), hasManual: !!(await readOptional(join(dir, 'manual.md'))) });
+      { desktopOnly, expected: evidenceFiles(report, extras), hasManual: !!(await readOptional(join(dir, 'manual.md'))),
+        requirements: ledger.items ?? [], previous: JSON.parse((await readOptional(join(dir, 'previous.json'))) || '[]'),
+        round, maxRounds: roundInfo.maxRounds ?? 3, prevCard });
     const slug = target.replace(/[^\w.-]+/g, '-');
-    const entry = { time: new Date().toISOString(), total: s.total, max: s.max, pass: s.pass, ship: s.ship,
+    const entry = { time: new Date().toISOString(), round: s.round, total: s.total, max: s.max, pass: s.pass, ship: s.ship,
+      requirementsMet: s.requirementsMet, requirementsTotal: s.requirementsTotal, p01: s.p01,
       dims: Object.fromEntries(s.dims.map(d => [d.key, d.na ? null : d.score])) };
     const historyFile = historyDir && join(historyDir, slug + '.jsonl');
     const previous = historyFile ? (await readOptional(historyFile)).split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
@@ -309,11 +389,11 @@ async function main() {
     rows.push({ target, s });
     const verdict = s.incomplete ? 'recapture' : s.ship ? 'ship-line' : s.pass ? 'pass' : 'below';
     const gaps = s.coverage.filter(c => c.missed.length).map(c => `${c.reviewer} missed ${c.missed.length}`).join(', ');
-    console.log(`${target}: ${verdict} | ${fmt(s.total)}/${s.max} | ${s.dims.map(d => d.name + ' ' + (d.na ? 'n/a' : d.score + (d.pass ? '✓' : '✗'))).join(' · ')}${gaps ? ' | ' + gaps : ''} | ${join(dir, 'scorecard.md')}`);
+    console.log(`${target}: round ${s.round} · ${s.next} | ${verdict} | ${fmt(s.total)}/${s.max} | req ${s.requirementsMet}/${s.requirementsTotal} | ${s.dims.map(d => d.name + ' ' + (d.na ? 'n/a' : d.score + (d.pass ? '✓' : '✗'))).join(' · ')}${gaps ? ' | ' + gaps : ''} | ${join(dir, 'scorecard.md')}`);
   }
-  if (rows.length + absent.length > 1) {
+  if (rows.length + absent.length > 1 || notCovered.length) {
     const file = values.summary ?? (values.manifest ? join(dirname(resolve(values.manifest)), 'summary.md') : join(dirname(resolve(targets[0].dir)), 'summary.md'));
-    await writeFile(file, renderBatch(rows, absent));
+    await writeFile(file, renderBatch(rows, absent, notCovered));
     console.log('summary: ' + file);
   }
   if (absent.length) process.exitCode = 1;
