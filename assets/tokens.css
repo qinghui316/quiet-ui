@@ -32,7 +32,22 @@
   --hairline-width: 1px;
   --focus-width: 2px;
   --focus-offset: 2px;
-  --scrollbar-thin: 4px;
+  /* 自绘滚动条（scroll-area.css / scroll-area.js）：热区沿边缘、不占宽度，拇指静置细、悬停加宽。 */
+  --scrollbar-hit: 16px;
+  --scrollbar-thumb: 4px;
+  --scrollbar-thumb-hover: 8px;
+  --scrollbar-inset: 3px;
+  --scrollbar-lane: 10px;
+  --scrollbar-min: 32px;
+  --scrollbar-cap: 0.4;
+  --scrollbar-alpha: 40%;
+  --scrollbar-alpha-overlay: 30%;
+  --scrollbar-alpha-hover: 50%;
+  --scrollbar-alpha-drag: 60%;
+  --scrollbar-track-alpha: 6%;
+  --scrollbar-solid-alpha: 17%;
+  --scrollbar-tick-alpha: 22%;
+  --scrollbar-tick-alpha-current: 55%;
   --font-ui: "Inter", "Montserrat", "Segoe UI Variable", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-num: "Inter", "SF Pro Display", "Segoe UI Variable", sans-serif;
   --font-compact: 0.75rem;
@@ -90,6 +105,15 @@
   --motion-editor: 280ms;
   --motion-handoff: 350ms;
   --motion-breathe: 1600ms;
+  --motion-scrollbar: 150ms;
+  --motion-scrollbar-size: 150ms;
+  --motion-scrollbar-in: 100ms;
+  --motion-scrollbar-out: 200ms;
+  --scrollbar-linger: 800ms;
+  --motion-tick: 180ms;
+  --motion-bubble: 140ms;
+  --motion-scroll-page: 260ms;
+  --motion-scroll-jump: 420ms;
   --ease-feedback: linear;
   --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -143,6 +167,9 @@
     0 8px var(--float-blur) color-mix(in srgb, var(--theme-shadow-ink, rgb(0 0 0)) var(--float-shade), transparent);
   --float-blur: 32px;
   --float-shade: 9%;
+  /* 搜索命中：产品已有高亮色时经 --theme-mark* 注入。 */
+  --mark: var(--theme-mark, Mark);
+  --mark-current: var(--theme-mark-current, rgb(255 150 50));
 }
 
 [data-theme="dark"] {
@@ -203,6 +230,15 @@
     --motion-editor: var(--motion-off);
     --motion-handoff: var(--motion-off);
     --motion-breathe: var(--motion-off);
+    /* 滚动条：长度、宽度、翻页与跳转立即就位，显隐与颜色保留短淡变。 */
+    --motion-scrollbar: 80ms;
+    --motion-scrollbar-size: var(--motion-off);
+    --motion-scrollbar-in: 80ms;
+    --motion-scrollbar-out: 80ms;
+    --motion-tick: 80ms;
+    --motion-bubble: 80ms;
+    --motion-scroll-page: var(--motion-off);
+    --motion-scroll-jump: var(--motion-off);
   }
 }
 

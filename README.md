@@ -37,6 +37,8 @@ npx skills add qinghui316/quiet-ui
 | [references/motion-and-continuity.md](references/motion-and-continuity.md) | 校准开合、快速反向、返回、等待分档、悬停意图及可选视频镜头 |
 | [references/craft-floor.md](references/craft-floor.md) | 看整屏与裁切，测合成对比，复走输入和返回；按需核对异步队列与 AI 生成内容 |
 | [references/revamp.md](references/revamp.md) | 冻结业务、选择精修或换壳，隔离并验收样板；按需启用调参面板与密界面诊断 |
+| [references/scrollbars.md](references/scrollbars.md) | 诊断滚动区，接入不占宽度、跟随系统设置的细滚动条；按需加吸底横向条、搜索标记、地标与分组气泡 |
+| [assets/scroll-area.css](assets/scroll-area.css) · [assets/scroll-area.js](assets/scroll-area.js) | 共享滚动区组件：原生滚动、自绘细条、一个 rAF 循环 |
 | [references/art-direction.md](references/art-direction.md) | 为视觉主导区选主角素材、限定色域并校准视觉稿 |
 | [scripts/verify-ui.mjs](scripts/verify-ui.mjs) | 用 Chromium 实测宽窄视口、交互与对比度，输出原尺寸截图 |
 | [references/finish-review.md](references/finish-review.md) | 按六关独立审查证据，裁决并复判返工结果 |

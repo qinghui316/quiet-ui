@@ -217,6 +217,52 @@ function reducedMotionOverrides() {
   return matches;
 }
 
+// Scrollbars: styled ::-webkit-scrollbar, width lost to classic bars, hit zones over content, uncapped thumbs.
+function inspectScrollbars() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;top:-200px;left:-200px;width:100px;height:100px;overflow:scroll;scrollbar-width:auto;visibility:hidden';
+  document.body.append(probe);
+  const classic = probe.offsetWidth - probe.clientWidth;
+  probe.remove();
+  const label = el => el === document.documentElement ? 'html' : el.localName + (el.id ? '#' + el.id : '') +
+    [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const styled = [];
+  function scan(sheet) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { return; } // Cross-origin stylesheet.
+    for (const rule of rules) {
+      if (rule.styleSheet) scan(rule.styleSheet);
+      if (rule.cssRules) scan(rule);
+      const hideOnly = rule.style?.length === 1 && rule.style.display === 'none';
+      if (/::-webkit-scrollbar/.test(rule.selectorText ?? '') && !hideOnly) styled.push(rule.selectorText.slice(0, 120));
+    }
+  }
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) scan(sheet);
+  const gutters = [], covered = [], uncapped = [];
+  const root = document.documentElement;
+  if (innerWidth - root.clientWidth > 0 && root.scrollHeight > root.clientHeight) gutters.push({ area: 'html', width: innerWidth - root.clientWidth });
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.localName === 'textarea' || el.closest('.scroll-area__bar')) continue;
+    const cs = getComputedStyle(el);
+    if (!/auto|scroll/.test(cs.overflowY + ' ' + cs.overflowX) || !el.checkVisibility?.()) continue;
+    if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) continue;
+    const width = el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+    if (width > 0.5) gutters.push({ area: label(el), width });
+    const shell = el.matches('.scroll-area__viewport') ? el.parentElement : null;
+    if (shell?.dataset.axis === 'y' && !shell.hasAttribute('data-in-menu')) {
+      const hit = parseFloat(cs.getPropertyValue('--scrollbar-hit')) || 16, pad = parseFloat(cs.paddingInlineEnd);
+      if (pad + 0.5 < hit) covered.push({ area: label(el), padding: pad, hit });
+    }
+  }
+  for (const bar of document.querySelectorAll('.scroll-area__bar[data-axis="y"]:not([hidden])')) {
+    const cs = getComputedStyle(bar), inset = parseFloat(cs.getPropertyValue('--scrollbar-inset')) || 3;
+    const cap = parseFloat(cs.getPropertyValue('--scrollbar-cap')) || 1, min = parseFloat(cs.getPropertyValue('--scrollbar-min')) || 32;
+    const track = bar.clientHeight - 2 * inset, thumb = bar.querySelector('.scroll-area__thumb')?.getBoundingClientRect().height ?? 0;
+    if (track > 0 && thumb > Math.max(min, cap * track) + 1) uncapped.push({ area: label(bar.parentElement), thumb, track });
+  }
+  return { classic, mode: root.dataset.scrollbars ?? null, styled, gutters: gutters.slice(0, 12), covered, uncapped };
+}
+
 // Measure the row surface, including the shell's border in the distance to its outer edge.
 function overlayGaps() {
   const gaps = [];
@@ -760,6 +806,12 @@ async function visit(browser, pixels, url, out, report, run, waitFor) {
     for (const { name, detail } of await page.evaluate(inspectControlWarnings)) check('warn', name, detail);
     const overrides = await page.evaluate(reducedMotionOverrides);
     if (overrides.length) check('warn', 'Global !important 0.01ms kill suppresses 80ms semantic fade', overrides);
+    run.scrollbars = await page.evaluate(inspectScrollbars);
+    const bars = run.scrollbars;
+    if (bars.styled.length) check('warn', 'Styled ::-webkit-scrollbar forces width-taking bars on macOS; see references/scrollbars.md', bars.styled);
+    if (bars.classic > 0 && bars.gutters.length) check('warn', 'Scroll areas lose width to classic scrollbars; confirm each keeps the native bar on purpose', bars.gutters);
+    if (bars.covered.length) check('warn', 'Scrollbar hit zone covers content: padding-inline-end below --scrollbar-hit', bars.covered);
+    if (bars.uncapped.length) check('fail', 'Scrollbar thumb exceeds --scrollbar-cap', bars.uncapped);
     run.geometry = await page.evaluate(inspectGeometry);
     run.geometry.overlayGaps = await page.evaluate(overlayGaps);
     const firstFrame = await capturePage(page, run, out, report.captures);

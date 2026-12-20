@@ -472,6 +472,7 @@ function mountDisclosures(root) {
 ```
 
 任务需要补充信息时可用停靠抽屉，停靠边和宽度由宿主按读数选择。搜索头、行面和尾部操作区共享内距和 gutter；只滚动中段。用空、一项与溢出结果各量一次左右边。
+结果列表常会溢出时，把 `.results` 包进 `.scroll-area[data-in-menu]` 换用[自绘滚动条](scrollbars.md#菜单与浮层)：三段改留同宽的 `--scrollbar-lane` 右内距并去掉 gutter，拇指落在通道中线，不压行高亮。
 
 ```js
 function mountPopover(panel, root) {

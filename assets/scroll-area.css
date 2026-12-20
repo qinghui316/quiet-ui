@@ -1,0 +1,106 @@
+/* Quiet UI · 自绘滚动条（共享滚动区）。规则与取舍见 references/scrollbars.md。
+   滚动仍由浏览器完成：本文件只隐藏原生滚动条，并在边缘画一条不占布局宽度的细条。
+   依赖 tokens.css 的 --ink-1、--surface-*、--hairline、--shadow-float、--radius-* 与 --scrollbar-* 变量。 */
+
+.scroll-area { position: relative; display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; }
+.scroll-area > .scroll-area__viewport { flex: 1 1 auto; min-block-size: 0; min-inline-size: 0; scrollbar-width: none; }
+.scroll-area[data-axis="y"] > .scroll-area__viewport { overflow-y: auto; }
+.scroll-area[data-axis="x"] > .scroll-area__viewport { overflow-x: auto; overflow-y: hidden; }
+html[data-scroll-page] { scrollbar-width: none; }
+/* 旧版 WebKit 不认 scrollbar-width；放在 forced-colors 之外，高对比下原生条才能还原。 */
+@media not all and (forced-colors: active) {
+  .scroll-area > .scroll-area__viewport::-webkit-scrollbar,
+  html[data-scroll-page]::-webkit-scrollbar { display: none; }
+}
+
+/* 热区：沿边缘 16px，叠在内容之上，不占宽度。 */
+.scroll-area__bar { position: absolute; z-index: 2; touch-action: none; user-select: none;
+  --thumb-alpha: var(--scrollbar-alpha); --thumb-size: var(--scrollbar-thumb);
+  opacity: 1; transition: opacity var(--motion-scrollbar-in) linear; }
+.scroll-area__bar[data-axis="y"] { inset-block: 0; inset-inline-end: 0; inline-size: var(--scrollbar-hit); }
+.scroll-area__bar[data-axis="x"] { position: sticky; inset-block-end: 2px;
+  block-size: var(--scrollbar-hit); margin-block-start: calc(0px - var(--scrollbar-hit)); flex: none; }
+.scroll-area__bar[data-page] { position: fixed; z-index: 2147483000; inset-block: 0; inset-inline-end: 0; }
+.scroll-area__bar[hidden] { display: none; }
+
+.scroll-area__track, .scroll-area__thumb { position: absolute; border-radius: 999px; }
+.scroll-area__track { opacity: 0; background: color-mix(in srgb, var(--ink-1) var(--scrollbar-track-alpha), transparent);
+  transition: opacity var(--motion-scrollbar) linear; }
+.scroll-area__thumb { background: color-mix(in srgb, var(--ink-1) var(--thumb-alpha), transparent); }
+.scroll-area__bar[data-axis="y"] .scroll-area__track { inset-block: var(--scrollbar-inset); inset-inline-end: var(--scrollbar-inset); inline-size: var(--scrollbar-thumb-hover); }
+.scroll-area__bar[data-axis="x"] .scroll-area__track { inset-inline: var(--scrollbar-inset); inset-block-end: var(--scrollbar-inset); block-size: var(--scrollbar-thumb-hover); }
+/* 线宽与颜色交给 transition；长度与位置由脚本逐帧写入，不参与过渡。 */
+.scroll-area__bar[data-axis="y"] .scroll-area__thumb { inset-block-start: 0; inset-inline-end: var(--scrollbar-inset); inline-size: var(--thumb-size);
+  transition: inline-size var(--motion-scrollbar-size) var(--ease-standard), background-color var(--motion-scrollbar) linear, box-shadow var(--motion-scrollbar) linear; }
+.scroll-area__bar[data-axis="x"] .scroll-area__thumb { inset-block-end: var(--scrollbar-inset); inset-inline-start: 0; block-size: var(--thumb-size);
+  transition: block-size var(--motion-scrollbar-size) var(--ease-standard), background-color var(--motion-scrollbar) linear, box-shadow var(--motion-scrollbar) linear; }
+
+.scroll-area__bar:is([data-hover], [data-dragging]) { --thumb-size: var(--scrollbar-thumb-hover); --thumb-alpha: var(--scrollbar-alpha-hover); }
+.scroll-area__bar:is([data-hover], [data-dragging]) .scroll-area__track { opacity: 1; }
+.scroll-area__bar[data-dragging] { --thumb-alpha: var(--scrollbar-alpha-drag); }
+
+/* 跟随系统：覆盖式滚动条下静止时隐藏，仍接收指针。 */
+:root[data-scrollbars="overlay"] .scroll-area__bar { --thumb-alpha: var(--scrollbar-alpha-overlay); }
+:root[data-scrollbars="overlay"] .scroll-area__bar:is([data-hover], [data-dragging]) { --thumb-alpha: var(--scrollbar-alpha-hover); }
+:root[data-scrollbars="overlay"] .scroll-area__bar[data-dragging] { --thumb-alpha: var(--scrollbar-alpha-drag); }
+:root[data-scrollbars="overlay"] .scroll-area__bar:not([data-active], [data-marked]) { opacity: 0; transition-duration: var(--motion-scrollbar-out); }
+
+/* 吸底横向条压在正文上时，改用不透明浅灰与表面色描边，下面的字不透出来。
+   --scroll-surface 由宿主设为该区实际底色；浅色默认约 #d6d6d6，深色下随 --ink-1 取亮墨。 */
+.scroll-area__bar[data-stuck]:not([data-hover], [data-dragging]) .scroll-area__thumb {
+  background: var(--theme-scrollbar-solid, color-mix(in srgb, var(--ink-1) var(--scrollbar-solid-alpha), var(--scroll-surface, var(--surface-base))));
+  box-shadow: 0 0 0 2px var(--scroll-surface, var(--surface-base)); }
+/* 旧 WebView 缺少 color-mix 时仍画出可见的拇指、轨道与刻度。 */
+@supports not (color: color-mix(in srgb, Canvas, CanvasText)) {
+  .scroll-area__thumb { background: rgb(128 128 128 / 55%); }
+  .scroll-area__track { background: rgb(128 128 128 / 8%); }
+  .scroll-area__tick { background: rgb(128 128 128 / 40%); }
+  .scroll-area__bar[data-stuck]:not([data-hover], [data-dragging]) .scroll-area__thumb { background: var(--theme-scrollbar-solid, rgb(214 214 214)); }
+}
+
+/* 菜单与浮层：行高亮与浮面外缘之间留滚动通道，拇指居中，不压行高亮。 */
+.scroll-area[data-in-menu] > .scroll-area__viewport { padding-inline-end: var(--scrollbar-lane); }
+.scroll-area[data-in-menu] > .scroll-area__bar[data-axis="y"] { inset-inline-end: calc(0px - var(--menu-inset));
+  --scrollbar-inset: var(--menu-inset); }
+.scroll-area[data-in-menu] > .scroll-area__bar:is([data-hover], [data-dragging]) { --thumb-size: var(--scrollbar-thumb); }
+
+/* 轨道标记：搜索命中与地标刻度。 */
+.scroll-area__mark, .scroll-area__tick { position: absolute; inset-inline-end: 0; border-radius: 999px; translate: 0 -50%; }
+.scroll-area__mark { inset-inline-end: 1px; inline-size: 12px; block-size: 4px; background: var(--mark);
+  transition: inline-size var(--motion-scrollbar-size) var(--ease-standard); cursor: pointer; }
+.scroll-area__mark::before { content: ""; position: absolute; inset: -5px; }
+.scroll-area__mark[data-current] { background: var(--mark-current); z-index: 1; }
+.scroll-area__mark:hover { inline-size: 16px; }
+.scroll-area__tick { inset-inline-end: 14px; block-size: 3px; inline-size: 8px; cursor: pointer;
+  background: color-mix(in srgb, var(--ink-1) var(--scrollbar-tick-alpha), transparent);
+  opacity: 0; transition: opacity var(--motion-tick) linear; }
+.scroll-area__tick::before { content: ""; position: absolute; inset: -4px -2px; }
+.scroll-area__tick[data-current] { --scrollbar-tick-alpha: var(--scrollbar-tick-alpha-current); }
+.scroll-area__bar:is([data-hover], [data-dragging]) .scroll-area__tick { opacity: 1; transition-delay: var(--tick-delay, 0ms); }
+
+/* 悬停卡片与位置气泡：全页各一个，挂在 body 上。 */
+.scroll-area__card { position: fixed; z-index: 2147483001; inline-size: min(330px, calc(100vw - 32px)); padding: var(--space-4);
+  border: 1px solid var(--hairline); border-radius: var(--radius-preview); background: var(--surface-float); color: var(--ink-1);
+  box-shadow: var(--shadow-float); font: var(--weight-body) var(--font-body)/var(--line-reading) var(--font-ui); pointer-events: none; }
+.scroll-area__card[hidden] { display: none; }
+.scroll-area__card mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.scroll-area__card strong { display: block; font-weight: var(--weight-heading); }
+.scroll-area__card p { margin: 0; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.scroll-area__card small { display: inline-block; margin-block-start: var(--space-2); padding: 1px 6px; border-radius: 6px;
+  background: var(--surface-inset); color: var(--ink-2); font-size: var(--font-compact); }
+.scroll-area__bubble { position: fixed; z-index: 2147483001; padding: 9px 14px; border-radius: 999px; pointer-events: none;
+  background: var(--ink-1); color: var(--surface-base); font: var(--weight-heading) 0.9375rem/1.2 var(--font-ui);
+  white-space: nowrap; translate: 0 -50%; opacity: 1; transition: opacity var(--motion-bubble) linear; }
+.scroll-area__bubble[data-leaving] { opacity: 0; }
+.scroll-area__bubble[hidden] { display: none; }
+
+/* 无悬停的触屏：交还原生指示器。 */
+@media (hover: none) and (pointer: coarse) {
+  .scroll-area > .scroll-area__viewport, html[data-scroll-page] { scrollbar-width: auto; }
+  .scroll-area__bar, .scroll-area__card, .scroll-area__bubble { display: none !important; }
+}
+/* Windows 高对比：还原原生滚动条，撤下自绘条。 */
+@media (forced-colors: active) {
+  .scroll-area > .scroll-area__viewport, html[data-scroll-page] { scrollbar-width: auto; }
+  .scroll-area__bar, .scroll-area__card, .scroll-area__bubble { display: none !important; }
+}
