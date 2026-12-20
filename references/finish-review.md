@@ -32,6 +32,11 @@ node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --stri
 评审只读原始证据和图片，无浏览器、无写入。需要重新操作时，交由构建方按条件采证。
 构建方不得代签 ship。无法隔离评审或读取图片时，交付状态为待独立终审。
 
+## 评分
+
+交付终审同时评分，规则见[评分](scorecard.md)。`quiet_ui_reviewer` 在五段输出后附评审 A 的评分 JSON；与它并行开一个零上下文评分评审 B（Codex 用 `quiet_ui_scorer`），只交 `brief.md`、截图、需求原文与手测说明，不交 `report.json`。
+两份 JSON 存为 `review-a.json`、`review-b.json`，运行 `node scripts/score.mjs <证据目录>` 汇总。评分表随交付附上。
+
 ## 六关顺序
 
 ### 0. 证据有效性
@@ -85,7 +90,7 @@ node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --stri
 | recapture | 缺少可判读的必要证据，先指出需重采的文件与条件 |
 | rebuild | 核心构图、产品拓扑或主角媒介与目标矛盾，需要重做 |
 | fix | 证据足够，局部工艺、行为或工程阻断可定位修复 |
-| ship | 六关适用项全部通过，必要的手测与证据均齐全，且已写出最弱三处并确认都只是可接受的细节 |
+| ship | 六关适用项全部通过，必要的手测与证据均齐全，已写出最弱三处并确认都只是可接受的细节，且评分过交付线 |
 
 按以下五段输出，在 evidence 首行给出唯一的 `disposition: recapture | rebuild | fix | ship`（取一词）。
 1. **evidence**　给文件名、主题、视口和证据缺口，区分观测到的事实与待核项。
@@ -95,4 +100,4 @@ node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --stri
 5. **keep**　写下返工中应保留的已通过细节与对应证据。
 
 构建方按裁决重采、修复或重构，覆盖同路径 report.json 与全部相关图；按新报告清单重新组包。
-每轮由新的独立回合从第 0 关复判。最多两轮自动返工，仍未获 ship 时向用户报告未决项、对应证据与需要的决定。
+每轮由新的独立回合从第 0 关复判，评分同步重做。最多两轮自动返工，仍未获 ship 时向用户报告未决项、对应证据与需要的决定。

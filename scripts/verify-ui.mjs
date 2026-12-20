@@ -372,6 +372,27 @@ function overlayGaps() {
   return gaps;
 }
 
+// Content: leaked placeholders, template syntax, broken values and mojibake in visible text.
+function inspectContent() {
+  const patterns = [
+    ['undefined / NaN / null value', /(^|[\s:：(（=¥$])(undefined|NaN|null)(?=$|[\s,，。;；)）%])/],
+    ['[object Object]', /\[object Object\]/],
+    ['Invalid Date', /Invalid Date/],
+    ['Unrendered template', /\{\{[^}]*\}\}|\$\{[^}]*\}/],
+    ['Lorem ipsum', /lorem ipsum/i],
+    ['Mojibake', /锟斤拷|�|Ã[\u0080-\u00bf]|â€/],
+  ];
+  const found = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode() && found.length < 12) {
+    const node = walker.currentNode, parent = node.parentElement, text = node.data.trim();
+    if (!text || !parent || parent.closest('script,style,noscript,template,code,pre,textarea,[contenteditable]')) continue;
+    if (!parent.checkVisibility?.({ visibilityProperty: true })) continue;
+    for (const [kind, re] of patterns) if (re.test(text)) { found.push({ kind, text: text.slice(0, 80) }); break; }
+  }
+  return found;
+}
+
 function inspectControlWarnings() {
   const warnings = [];
   const references = (el, attr) => (el.getAttribute(attr)?.match(/\S+/g) ?? [])
@@ -892,6 +913,8 @@ async function visit(browser, pixels, url, out, report, run, waitFor) {
     if (layout.halos.length) check('warn', 'Large purple radial background; verify brand evidence', layout.halos);
     if (layout.details || layout.selects) check('warn', 'Check native controls for abrupt geometry', { details: layout.details, selects: layout.selects });
     for (const { name, detail } of await page.evaluate(inspectControlWarnings)) check('warn', name, detail);
+    const leaks = await page.evaluate(inspectContent);
+    if (leaks.length) check('warn', 'Placeholder or broken text on screen', leaks);
     const overrides = await page.evaluate(reducedMotionOverrides);
     if (overrides.length) check('warn', 'Global !important 0.01ms kill suppresses 80ms semantic fade', overrides);
     run.scrollbars = await page.evaluate(inspectScrollbars);

@@ -41,9 +41,10 @@ npx skills add qinghui316/quiet-ui
 | [assets/scroll-area.css](assets/scroll-area.css) · [assets/scroll-area.js](assets/scroll-area.js) | 共享滚动区组件：原生滚动、自绘细条、一个 rAF 循环 |
 | [references/art-direction.md](references/art-direction.md) | 为视觉主导区选主角素材、限定色域并校准视觉稿 |
 | [scripts/verify-ui.mjs](scripts/verify-ui.mjs) | 用 Chromium 实测宽窄视口、交互与对比度，输出原尺寸截图 |
+| [references/scorecard.md](references/scorecard.md) · [scripts/score.mjs](scripts/score.mjs) | 四维十二项评分：机检封顶、两名隔离评审、脚本判达标线与交付线，批量出达标率 |
 | [references/finish-review.md](references/finish-review.md) | 按六关独立审查证据，裁决并复判返工结果 |
 | [references/pitfalls.md](references/pitfalls.md) | 动手前扫标题：真实项目里反复出现的翻车、原因与做法 |
-| [agents/quiet-ui-reviewer.toml](agents/quiet-ui-reviewer.toml) | 配置只读的独立评审子代理 |
+| [agents/quiet-ui-reviewer.toml](agents/quiet-ui-reviewer.toml) · [agents/quiet-ui-scorer.toml](agents/quiet-ui-scorer.toml) | 配置只读的独立终审与评分子代理 |
 
 例如在仓库根目录运行 `node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --strict`，可在输出目录查看浅深两态截图与 report.json。
 

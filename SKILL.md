@@ -1,6 +1,6 @@
 ---
 name: quiet-ui
-description: 以产品优先级驱动的全品类高级克制感前端设计、精修与存量重构。覆盖官网与发布页、消费级应用、工作台与后台、表单与设置、阅读与文档、作品集与媒体画布，以及加载等待、AI 对话与流式输出、滚动条与滚动区、间距与对齐整理和 UI 交互演示。Use for product-led restrained UI design, UI polish, UI revamp, and thin native-scrolling scrollbars.
+description: 以产品优先级驱动的全品类高级克制感前端设计、精修与存量重构。覆盖官网与发布页、消费级应用、工作台与后台、表单与设置、阅读与文档、作品集与媒体画布，以及加载等待、AI 对话与流式输出、滚动条与滚动区、间距与对齐整理、界面评分与体检和 UI 交互演示。Use for product-led restrained UI design, UI polish, UI revamp, thin native-scrolling scrollbars, and rubric-based UI scoring.
 ---
 
 # Quiet UI · 让产品优先级决定界面
@@ -53,6 +53,7 @@ description: 以产品优先级驱动的全品类高级克制感前端设计、�
 
 - **新建**　从下面的三步工作流起步。
 - **局部精修（Refine）**　锁定目标组件及受影响的调用点，浅深两态复判并走通主链路后，交付本次局部改动。用户要求自己调，或连续数值直接改过仍未定稿时，经用户同意可启用[调参面板](references/revamp.md#按需--调参面板)；有对错的缺陷直接修。[精修流程](references/revamp.md#局部精修--refine)
+- **评分（Score）**　用户要求打分、评分、体检、评估界面、对比两版或看达标率时，按[评分](references/scorecard.md)执行：机检、两名隔离评审打十二项、脚本汇总判线，再请用户勾选要修的问题。新建、换壳与多页整理交付时自动评分，局部精修交付时提示用户可以说「打分」。
 - **换壳重构（Revamp）**　冻结业务与旧页基线，用任务证明目标拓扑，再选样板页验证。[换壳流程](references/revamp.md#换壳重构--revamp)
 
 🔴 CHECKPOINT · 需求模糊、功能未分主次、从零新建核心界面或整页换壳前，先输出 5 行以内的产品优先级草案（用户与频次、P0/P1/P2 切分、首屏落点与推荐拓扑、关键空/错态闭环）亮出首选方案，请用户确认或微调后再写代码；需求已明确或仅做局部精修时直接推进，不打断用户。
