@@ -128,7 +128,18 @@ async function main() {
       for (const f of (await readdir(dir)).filter(f => /^(review-.+\.json|scorecard\.(md|json))$/.test(f))) await rm(join(dir, f), { force: true });
     }
     const baselineFile = join(dir, 'rounds', 'baseline.json');
-    const baseline = JSON.parse((await readFile(baselineFile, 'utf8').catch(() => '')) || 'null');
+    let baseline = JSON.parse((await readFile(baselineFile, 'utf8').catch(() => '')) || 'null');
+    // Scoring done before baseline.json existed: recover it from the archived rounds so nothing from earlier rounds is lost.
+    if (!baseline) {
+      const files = new Set(), states = new Set();
+      for (const name of await readdir(join(dir, 'rounds')).catch(() => [])) {
+        if (!/^round-\d+$/.test(name)) continue;
+        const old = join(dir, 'rounds', name);
+        for (const e of JSON.parse((await readFile(join(old, 'extra.json'), 'utf8').catch(() => '')) || '[]')) if (!isReference(e)) files.add(e.file);
+        for (const st of JSON.parse((await readFile(join(old, 'states.json'), 'utf8').catch(() => '')) || '[]')) if (st?.name) states.add(st.name);
+      }
+      if (files.size || states.size) baseline = { files: [...files], states: [...states] };
+    }
     const acceptance = (page.acceptance ?? manifest.acceptance ?? []).map((a, i) => ({ id: a.id ?? `A${i + 1}`, kind: '需求', text: a.text, quote: a.quote ?? '' }));
     const seen = new Set();
     for (const a of acceptance) {
