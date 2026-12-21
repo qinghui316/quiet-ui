@@ -10,6 +10,9 @@
 //               "states": [{ "name": "filter-open", "steps": [{ "click": "#filter" }, { "wait": ".filter-menu" }] }],
 //               "extra": [{ "file": "shots/real.png", "note": "到达路径，可省" }, { "file": "shots/old.png", "reference": true }] }] }
 // Screenshots in "extra" count as the current product unless marked "reference": true (designs, older versions).
+// Re-scoring must reuse the same evidence list: each round's non-reference extras and state names are kept in
+//   rounds/baseline.json, and a later round missing any of them fails the evidence check. To retire one, list it in
+//   "dropBaseline": [{ "name": "file.png or state-name", "reason": "why it no longer exists" }] (top-level or per page).
 // Page fields override the top-level requirement, manual, theme, viewports and desktopOnly.
 // "requirement" holds the user's own words for this task. "acceptance": [{ "id"?, "text", "quote": "用户原话出处" }] lists what this
 //   task must achieve; set it at the top level or per page. Lasting taste lives in the project's design spec: score-prep reads the
@@ -124,6 +127,8 @@ async function main() {
       if (prior) round = prior.round;
       for (const f of (await readdir(dir)).filter(f => /^(review-.+\.json|scorecard\.(md|json))$/.test(f))) await rm(join(dir, f), { force: true });
     }
+    const baselineFile = join(dir, 'rounds', 'baseline.json');
+    const baseline = JSON.parse((await readFile(baselineFile, 'utf8').catch(() => '')) || 'null');
     const acceptance = (page.acceptance ?? manifest.acceptance ?? []).map((a, i) => ({ id: a.id ?? `A${i + 1}`, kind: '需求', text: a.text, quote: a.quote ?? '' }));
     const seen = new Set();
     for (const a of acceptance) {
@@ -151,6 +156,26 @@ async function main() {
       extras.push({ file, reference: isReference(e), note: e.note ?? '' });
     }
     await writeFile(join(dir, 'extra.json'), JSON.stringify(extras, null, 2) + '\n');
+    // Same shot list every round: compare against the baseline before anything is scored.
+    const nowFiles = extras.filter(e => !e.reference).map(e => e.file);
+    const nowStates = (page.states ?? []).map(s => s.name);
+    const drops = new Map();
+    for (const d of [...(manifest.dropBaseline ?? []), ...(page.dropBaseline ?? [])]) {
+      const name = typeof d === 'string' ? d : d?.name, reason = typeof d === 'string' ? '' : String(d?.reason ?? '').trim();
+      if (!name || !reason) problems.push(`dropBaseline 的 ${name || '条目'} 缺少原因（写成 { "name": "…", "reason": "…" }）`);
+      else drops.set(name, reason);
+    }
+    if (baseline) {
+      const missingFiles = baseline.files.filter(f => !nowFiles.includes(f) && !drops.has(f));
+      const missingStates = baseline.states.filter(s => !nowStates.includes(s) && !drops.has(s));
+      if (missingFiles.length) problems.push(`本轮缺少基线截图：${missingFiles.join('、')}。复评必须沿用同一份截图清单，可以新增，不能少拍；同一状态要在当前版本上重截。该状态确实已不存在时写进 dropBaseline 并说明原因`);
+      if (missingStates.length) problems.push(`本轮缺少基线状态：${missingStates.join('、')}。复评沿用第一轮的状态步骤；确实不需要了写进 dropBaseline 并说明原因`);
+    }
+    const kept = (list = []) => list.filter(x => !drops.has(x));
+    await mkdir(join(dir, 'rounds'), { recursive: true });
+    await writeFile(baselineFile, JSON.stringify({
+      files: [...new Set([...kept(baseline?.files), ...nowFiles])],
+      states: [...new Set([...kept(baseline?.states), ...nowStates])] }, null, 2) + '\n');
     if (!page.url) {
       // No browser-reachable URL (desktop app, plugin): the evidence is the agent's own registered screenshots.
       await writeFile(join(dir, 'report.json'), JSON.stringify({ generatedAt: new Date().toISOString(), url: null, agentOnly: true,
