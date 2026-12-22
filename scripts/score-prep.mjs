@@ -54,7 +54,7 @@ function prompt(reviewer, name, dir, shots, { reqIds = [] } = {}) {
   if (reqIds.length) json.push(`"requirements":{${reqIds.map(id => `"${id}":{"status":"met|partial|unmet|na","evidence":"…"}`).join(',')}}`);
   json.push(`"issues":[{"item":"子项键名","severity":"P0|P1|P2|P3","where":"截图文件名与区域","problem":"…","fix":"最小修法"}]`);
   return `你是 Quiet UI 的独立评分评审（评审 ${reviewer.toUpperCase()}），评分对象：${name}。
-只读：不修改任何文件，不打开浏览器，不运行构建，不读源代码。
+只读：不修改任何文件，不打开浏览器，不运行构建。可以读项目源码，用来核实截图看不出来的事实（键盘与焦点、动效与减弱动态、状态与错误处理、Token 消费、根因在哪）；外观、布局和层级仍以截图为准，代码写得再对，截图不对就是不对。
 
 1. 完整阅读评分规则：${join(skill, 'references', 'scorecard.md')}
 2. 阅读素材说明：${join(dir, 'brief.md')}。需求原文、验收清单、委托方手测说明和补充截图的来源都在里面。
