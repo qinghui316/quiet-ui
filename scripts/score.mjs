@@ -197,6 +197,22 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   const serious = merged.filter(i => (i.severity === 'P0' || i.severity === 'P1') && i.owner !== 'host');
   const hostSerious = merged.filter(i => (i.severity === 'P0' || i.severity === 'P1') && i.owner === 'host');
   if (serious.length) blockers.push(`问题清单仍有 ${serious.length} 条 P0/P1`);
+  const prevList = (prevCard?.issues ?? []).filter(i => i.severity === 'P0' || i.severity === 'P1');
+  const prevRank = { fixed: 0, invalid: 0, partial: 1, open: 2 };
+  const previous = prevList.map((issue, n) => {
+    const id = String(n + 1);
+    const answers = reviews.map(r => ({ reviewer: r.reviewer, ...(r.previous?.[id] ?? {}) }));
+    const given = answers.filter(a => a.status);
+    const unansweredBy = answers.filter(a => !a.status).map(a => a.reviewer);
+    const worst = given.reduce((w, a) => (!w || (prevRank[a.status] ?? 2) > (prevRank[w.status] ?? 2) ? a : w), null);
+    const status = unansweredBy.length || !worst ? 'unanswered' : worst.status;
+    return { id, ...issue, status, evidence: worst?.evidence ?? '', byReviewer: Object.fromEntries(answers.map(a => [a.reviewer, a.status ?? '未答'])) };
+  });
+  const previousSummary = previous.length ? { total: previous.length, fixed: previous.filter(p => p.status === 'fixed').length,
+    partial: previous.filter(p => p.status === 'partial').length, open: previous.filter(p => p.status === 'open').length,
+    invalid: previous.filter(p => p.status === 'invalid').length, unanswered: previous.filter(p => p.status === 'unanswered').length } : null;
+  const prevOpen = previous.filter(p => (p.status === 'open' || p.status === 'partial') && p.owner !== 'host');
+  if (prevOpen.length) blockers.push(`上轮 P0/P1 仍有 ${prevOpen.length} 条未解决`);
   const reqs = judge(reviews, requirements, 'requirements', REQ_RANK);
   const reqApplicable = reqs.filter(r => r.status !== 'na'), reqMet = reqApplicable.filter(r => r.status === 'met').length;
   const reqOpen = reqApplicable.filter(r => r.status !== 'met');
@@ -225,7 +241,7 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
     : !progress ? '交给用户决定：本轮没有进展' : '继续修';
   return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
     missing, machineFails: [...new Set(machineFails)], agentOnly: !!report.agentOnly, pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
-    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, hostP01: hostSerious.length, round, maxRounds, next,
+    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, hostP01: hostSerious.length, previous, previousSummary, round, maxRounds, next,
     compare: prevCard ? { total: [prevCard.total, total], requirementsMet: [prevCard.requirementsMet ?? 0, reqMet], p01: [prevCard.p01 ?? null, p01],
       dims: Object.fromEntries(dims.filter(d => !d.na).map(d => [d.name, [prevCard.dims?.find(x => x.key === d.key)?.score ?? null, d.score]])) } : null };
 }
@@ -246,6 +262,10 @@ function renderCard(target, s, trend) {
     const arrow = ([a, b]) => `${a == null ? '—' : fmt(a)} → ${fmt(b)}`;
     lines.push(`对比上轮：总分 ${arrow(s.compare.total)} · 验收达成 ${arrow(s.compare.requirementsMet)} · P0/P1 ${arrow(s.compare.p01)} · ${Object.entries(s.compare.dims).map(([n, v]) => `${n} ${arrow(v)}`).join(' · ')}`);
   }
+  if (s.previousSummary) {
+    const p = s.previousSummary;
+    lines.push(`上轮 P0/P1 复核（${p.total} 条）：已解决 ${p.fixed} · 部分 ${p.partial} · 未解决 ${p.open} · 不属实 ${p.invalid}${p.unanswered ? ` · 未答 ${p.unanswered}` : ''}`);
+  }
   if (trend.length > 1) lines.push(`趋势（近 ${trend.length} 次）：${trend.map(t => `${fmt(t.total)}/${t.max}`).join(' → ')}`);
   else lines.push('趋势：首次评分');
   if (s.machineFails.length) lines.push(`机检 fail：${s.machineFails.join('、')}`);
@@ -263,6 +283,12 @@ function renderCard(target, s, trend) {
     }
   }
   lines.push('', '判定：子项 ≥3 为 ✓；维度分为子项均分取整，≥3 且无子项低于 2 为达标；所有维度 ≥4、无子项低于 3、机检无 fail、双评审且无漏看、问题清单无 P0/P1 为交付线。', '');
+  if (s.previous?.length) {
+    const ST = { fixed: '已解决', partial: '部分', open: '未解决', invalid: '不属实', unanswered: '未答' };
+    lines.push('## 上轮 P0/P1 复核', '', '| # | 级别 | 子项 | 位置 | 问题 | 结果 | 依据 |', '| --- | --- | --- | --- | --- | --- | --- |');
+    for (const p of s.previous) lines.push(`| ${p.id} | ${p.severity ?? ''} | ${ITEMS.find(x => x.id === p.item)?.name ?? p.item ?? ''} | ${cut(p.where, 40)} | ${cut(p.problem, 70)} | ${ST[p.status] ?? p.status} | ${cut(p.evidence, 70)} |`);
+    lines.push('');
+  }
   if (s.issues.length) {
     lines.push('## 问题清单', '', '| 级别 | 子项 | 位置 | 问题 | 修法 |', '| --- | --- | --- | --- | --- |');
     for (const i of s.issues.slice(0, 12)) {
@@ -331,6 +357,15 @@ export async function writeBrief(dir) {
   if (ledger.items?.length) {
     lines.push('', '## 验收清单', '', '逐条核对。A 开头来自本次需求，D 开头来自项目 DESIGN.md 的用户偏好与禁令，同样是交付条件。', '');
     for (const r of ledger.items) lines.push(`- ${r.id} · ${r.kind} · ${r.text}${r.quote ? `（用户原话：「${r.quote}」）` : ''}`);
+  }
+  const roundInfo = JSON.parse((await readOptional(join(dir, 'round.json'))) || '{}');
+  if ((roundInfo.round ?? 1) > 1) {
+    const prev = JSON.parse((await readOptional(join(dir, 'rounds', `round-${roundInfo.round - 1}`, 'scorecard.json'))) || 'null');
+    const prevP01 = (prev?.issues ?? []).filter(i => i.severity === 'P0' || i.severity === 'P1');
+    if (prevP01.length) {
+      lines.push('', '## 上轮 P0/P1', '', '逐条核对是否已解决，写进 JSON 的 previous；上轮分数不提供，12 项仍独立打分。', '');
+      prevP01.forEach((i, n) => lines.push(`${n + 1}. ${i.severity} · ${ITEMS.find(x => x.id === i.item)?.name ?? i.item ?? ''} · ${cut(i.where, 60)} · ${cut(i.problem, 120)}`));
+    }
   }
   lines.push('', '## 必看清单', '', '评审 JSON 的 viewed 必须为下列每个文件写一句实际看到的内容：', '', ...evidenceFiles(report, extras).map(f => `- ${f}`));
   await writeFile(join(dir, 'brief.md'), lines.join('\n') + '\n');

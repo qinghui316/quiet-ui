@@ -46,12 +46,14 @@ function designRules(markdown) {
   return rules;
 }
 
-function prompt(reviewer, name, dir, shots, { reqIds = [], sourceRoot = '' } = {}) {
+function prompt(reviewer, name, dir, shots, { reqIds = [], sourceRoot = '', prevCount = 0 } = {}) {
   const items = ITEMS.map(i => `"${i.id}":{"score":…,"evidence":"…"}`).join(',');
   const extraTasks = [];
   if (reqIds.length) extraTasks.push(`验收核对：brief.md「验收清单」的每一条（含设计规范里的偏好与禁令）判定 met（达成）/ partial（部分）/ unmet（未达成）/ na（与本页无关），写依据。靠删掉有用信息或牺牲可用性才做到的，判 partial。`);
+  if (prevCount) extraTasks.push(`上轮 P0/P1 复核：brief.md「上轮 P0/P1」的 1–${prevCount} 每条判定 fixed（已解决）/ partial（部分解决）/ open（未解决）/ invalid（不属实或已不适用），写依据（截图或源码行号）。`);
   const json = [`"reviewer":"${reviewer}"`, `"viewed":{${shots.map(f => `"${f}":"…"`).join(',')}}`, `"items":{${items}}`];
   if (reqIds.length) json.push(`"requirements":{${reqIds.map(id => `"${id}":{"status":"met|partial|unmet|na","evidence":"…"}`).join(',')}}`);
+  if (prevCount) json.push(`"previous":{${Array.from({ length: prevCount }, (_, i) => `"${i + 1}":{"status":"fixed|partial|open|invalid","evidence":"…"}`).join(',')}}`);
   json.push(`"issues":[{"item":"子项键名","severity":"P0|P1|P2|P3","owner":"host（可选，仅宿主自身、插件改不了的问题才写）","where":"截图文件名与区域，或源码文件与行号","problem":"…","fix":"最小修法"}]`);
   return `你是 Quiet UI 的独立评分评审（评审 ${reviewer.toUpperCase()}），评分对象：${name}。
 只读：不修改任何文件，不打开浏览器，不运行构建。可以读项目源码：先看完截图和 brief，再按任务链路抽查相关组件、样式、状态与错误处理（不必遍历整个仓库）；源码用来核实截图看不出来的事实（键盘与焦点、动效与减弱动态、状态与错误处理、Token 消费、根因），举证写文件与行号，作者注释不作为通过依据；外观、布局和层级仍以截图为准，代码写得再对，截图不对就是不对。
@@ -207,11 +209,13 @@ async function main() {
       if (strays.length) notices.push(`${page.name}：目录里有 ${strays.length} 张未登记的图片（${strays.join('、')}），评审不会看到；要当证据就写进 extra`);
       info = { shots: shots.length, states: report.runs.flatMap(r => r.states ?? []).filter(s => s.ok).length, round, reqs: pageItems.length };
     }
+    const prevCard = round > 1 ? JSON.parse((await readFile(join(dir, 'rounds', `round-${round - 1}`, 'scorecard.json'), 'utf8').catch(() => '')) || 'null') : null;
+    const prevCount = (prevCard?.issues ?? []).filter(i => i.severity === 'P0' || i.severity === 'P1').length;
     // Prompts exist only for valid evidence, so nobody can start reviewers on a failed capture.
     for (const r of ['a', 'b']) {
       if (problems.length || !info) await rm(join(dir, `prompt-${r}.md`), { force: true });
       else await writeFile(join(dir, `prompt-${r}.md`), prompt(r, page.name, dir, evidenceFiles(report, await loadExtras(dir)),
-        { reqIds: pageItems.map(x => x.id), sourceRoot: page.sourceRoot ?? manifest.sourceRoot ?? base }));
+        { reqIds: pageItems.map(x => x.id), sourceRoot: page.sourceRoot ?? manifest.sourceRoot ?? base, prevCount }));
     }
     await writeFile(join(dir, 'evidence-check.md'), problems.length
       ? `# 证据检查：未通过\n\n${problems.map(p => '- ' + p).join('\n')}\n\n修正后重新运行 score-prep，再开评审。\n`
