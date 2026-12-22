@@ -36,6 +36,7 @@ const half = v => Math.round(v * 2) / 2;
 const fmt = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const cut = (text, n) => (text = String(text ?? '').replace(/\s+/g, ' ').trim()).length > n ? text.slice(0, n - 1) + '…' : text;
 const files = text => new Set(String(text ?? '').match(/[\w.-]+\.(?:png|jpe?g|webp)/gi) ?? []);
+const parseJson = text => { const t = String(text ?? '').trim(); const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i); return JSON.parse(m ? m[1] : t); };
 const srcRefs = text => new Set((String(text ?? '').match(/[\w./\\-]+\.(?:tsx?|jsx?|css|scss|vue|svelte|html)(?::\d+(?:-\d+)?)?/gi) ?? []).map(s => s.replace(/\\/g, '/').toLowerCase()));
 
 /* Machine facts cap the matching item. Liftable caps fall away only with a passing manual test the delegator supplied. */
@@ -193,7 +194,8 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   if ([...new Set(machineFails)].length) blockers.push(`机检 fail：${[...new Set(machineFails)].join('、')}`);
   if (reviews.length < 2) blockers.push('只有一名评审');
   for (const c of coverageGaps) blockers.push(`评审 ${c.reviewer} 漏看 ${c.missed.length} 张截图`);
-  const serious = merged.filter(i => i.severity === 'P0' || i.severity === 'P1');
+  const serious = merged.filter(i => (i.severity === 'P0' || i.severity === 'P1') && i.owner !== 'host');
+  const hostSerious = merged.filter(i => (i.severity === 'P0' || i.severity === 'P1') && i.owner === 'host');
   if (serious.length) blockers.push(`问题清单仍有 ${serious.length} 条 P0/P1`);
   const reqs = judge(reviews, requirements, 'requirements', REQ_RANK);
   const reqApplicable = reqs.filter(r => r.status !== 'na'), reqMet = reqApplicable.filter(r => r.status === 'met').length;
@@ -216,14 +218,14 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
       if (typeof a === 'number' && typeof b === 'number' && a - b >= 1) regressions.push(`${i.name} ${fmt(a)} → ${fmt(b)}`);
     }
   }
-  const progress = !prevCard || total > prevCard.total || reqMet > (prevCard.requirementsMet ?? 0) || p01 < (prevCard.p01 ?? Infinity);
+  const progress = !prevCard || reqMet > (prevCard.requirementsMet ?? 0) || p01 < (prevCard.p01 ?? Infinity);
   const next = incomplete ? '补证据后重评' : ship && !regressions.length ? '可交付'
     : regressions.length ? '交给用户决定：本轮有退步，建议对比后决定是否退回上一轮'
     : round >= maxRounds ? '交给用户决定：已到轮次上限'
     : !progress ? '交给用户决定：本轮没有进展' : '继续修';
   return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
     missing, machineFails: [...new Set(machineFails)], agentOnly: !!report.agentOnly, pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
-    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, round, maxRounds, next,
+    requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, hostP01: hostSerious.length, round, maxRounds, next,
     compare: prevCard ? { total: [prevCard.total, total], requirementsMet: [prevCard.requirementsMet ?? 0, reqMet], p01: [prevCard.p01 ?? null, p01],
       dims: Object.fromEntries(dims.filter(d => !d.na).map(d => [d.name, [prevCard.dims?.find(x => x.key === d.key)?.score ?? null, d.score]])) } : null };
 }
@@ -239,7 +241,7 @@ function renderCard(target, s, trend) {
   const verdict = s.incomplete ? 'recapture' : s.ship ? '过交付线' : s.pass ? '达标，未过交付线' : '未达标';
   lines.push(`**第 ${s.round} 轮 · 下一步：${s.next}**`, '');
   lines.push(`**结论：${verdict}**（${passed}/${applicable} 维度达标）· 总分 ${fmt(s.total)} / ${s.max}${s.naCount ? `（${s.naCount} 项 n/a）` : ''}` +
-    (s.requirementsTotal ? ` · 验收达成 ${s.requirementsMet}/${s.requirementsTotal}` : ' · 无验收清单') + ` · P0/P1 ${s.p01} 条`);
+    (s.requirementsTotal ? ` · 验收达成 ${s.requirementsMet}/${s.requirementsTotal}` : ' · 无验收清单') + ` · P0/P1 ${s.p01} 条` + (s.hostP01 ? ` · 宿主问题 ${s.hostP01} 条（不计入插件交付线）` : ''));
   if (s.compare) {
     const arrow = ([a, b]) => `${a == null ? '—' : fmt(a)} → ${fmt(b)}`;
     lines.push(`对比上轮：总分 ${arrow(s.compare.total)} · 验收达成 ${arrow(s.compare.requirementsMet)} · P0/P1 ${arrow(s.compare.p01)} · ${Object.entries(s.compare.dims).map(([n, v]) => `${n} ${arrow(v)}`).join(' · ')}`);
@@ -367,7 +369,7 @@ async function main() {
     if (!report) { absent.push({ target, reason: '缺机检证据' }); console.log(`${target}: missing report.json`); continue; }
     const reviews = [];
     for (const file of (await readdir(dir)).filter(f => /^review-.+\.json$/.test(f)).sort()) {
-      const review = JSON.parse(await readFile(join(dir, file), 'utf8'));
+      const review = parseJson(await readFile(join(dir, file), 'utf8'));
       review.reviewer ??= file.replace(/^review-|\.json$/g, '');
       reviews.push(review);
     }

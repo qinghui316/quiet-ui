@@ -52,7 +52,7 @@ function prompt(reviewer, name, dir, shots, { reqIds = [], sourceRoot = '' } = {
   if (reqIds.length) extraTasks.push(`验收核对：brief.md「验收清单」的每一条（含设计规范里的偏好与禁令）判定 met（达成）/ partial（部分）/ unmet（未达成）/ na（与本页无关），写依据。靠删掉有用信息或牺牲可用性才做到的，判 partial。`);
   const json = [`"reviewer":"${reviewer}"`, `"viewed":{${shots.map(f => `"${f}":"…"`).join(',')}}`, `"items":{${items}}`];
   if (reqIds.length) json.push(`"requirements":{${reqIds.map(id => `"${id}":{"status":"met|partial|unmet|na","evidence":"…"}`).join(',')}}`);
-  json.push(`"issues":[{"item":"子项键名","severity":"P0|P1|P2|P3","where":"截图文件名与区域，或源码文件与行号","problem":"…","fix":"最小修法"}]`);
+  json.push(`"issues":[{"item":"子项键名","severity":"P0|P1|P2|P3","owner":"host（可选，仅宿主自身、插件改不了的问题才写）","where":"截图文件名与区域，或源码文件与行号","problem":"…","fix":"最小修法"}]`);
   return `你是 Quiet UI 的独立评分评审（评审 ${reviewer.toUpperCase()}），评分对象：${name}。
 只读：不修改任何文件，不打开浏览器，不运行构建。可以读项目源码：先看完截图和 brief，再按任务链路抽查相关组件、样式、状态与错误处理（不必遍历整个仓库）；源码用来核实截图看不出来的事实（键盘与焦点、动效与减弱动态、状态与错误处理、Token 消费、根因），举证写文件与行号，作者注释不作为通过依据；外观、布局和层级仍以截图为准，代码写得再对，截图不对就是不对。
 
@@ -69,10 +69,10 @@ brief.md 里标为「参考图」的补充截图只作对照，不能当作当�
 ${extraTasks.map((t, i) => `${i + 5}. ${t}`).join('\n')}
 manualPass 只在委托方手测说明明确写了该交互已测且通过时写 true，并在 manual 里引用原文。手测发现的问题写进 evidence，不写 manualPass。
 viewed 必须为上面每一个文件写一句你实际看到的内容，漏一个就不能判交付线。
-issues 写页面上仍存在的问题，按影响排序，最多 10 条：P0 阻断任务，P1 明显妨碍或违背用户需求，P2 影响品质，P3 细节。用户在需求原文里提过、页面上却没做到的，不论是否在验收清单里，都记为 P1。
+issues 写页面上仍存在的问题，按影响排序，最多 12 条：P0 阻断任务，P1 明显妨碍或违背用户需求，P2 影响品质，P3 细节。用户在需求原文里提过、页面上却没做到的，不论是否在验收清单里，都记为 P1。宿主自身、插件改不了的问题（如宿主弹窗遮挡）标 owner: host，不计入插件 P0/P1。
 修法只写最小必要的改动，优先删减与合并，不建议为了过条目而添加装饰。
 
-只输出一个 JSON 代码块，不输出其他内容：
+只输出一个 JSON 对象（不要 Markdown 代码围栏），不输出其他内容：
 {${json.join(',\n ')}}
 交互反馈子项有委托方手测依据时，可写成 {"score":…,"evidence":"…","manual":"引用手测原文","manualPass":true}。不适用的子项写成 {"na":"理由"}。
 `;
