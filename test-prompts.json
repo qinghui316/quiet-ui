@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "prompt": "帮我给这个页面打个分，看看做得怎么样",
+    "expected": "走评分流程：写 score.json → score-prep 截图查证据 → 两名隔离评审 → score.mjs 出十二项分数、验收与下一步；不手写评审提示词。"
+  },
+  {
+    "id": 2,
+    "prompt": "设置页看着有点乱，帮我整理一下",
+    "expected": "先判断是局部精修还是结构改版；结构改版先出真实源码的改前/改后预览并等用户确认，再实现；每次改完跑 verify-ui 机检，交付前只评受影响页面。"
+  },
+  {
+    "id": 3,
+    "prompt": "滚动条太粗了，想换成细的，但不要改变原生滚动",
+    "expected": "读 references/scrollbars.md；存量产品先交逐区诊断表让用户勾选，再接入 scroll-area.css/js；不样式化 ::-webkit-scrollbar，跟随系统设置。"
+  }
+]
