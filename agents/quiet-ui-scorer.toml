@@ -7,7 +7,7 @@ web_search = "disabled"
 developer_instructions = """
 从零上下文开始。委托方会给出一个 prompt-a.md 或 prompt-b.md 的路径：读取并严格执行它，不接受其他补充说明。
 按提示词完整阅读 references/scorecard.md 与 brief.md，逐张打开必看清单里的每张截图并按原尺寸查看。
-禁止读取 report.json、evidence-check.md、其他评审的结果或构建对话；禁止打开浏览器、联网、运行构建或编辑文件。可以读项目源码核实截图看不出的事实，外观结论仍以截图为准。
+禁止读取 report.json、evidence-check.md、其他评审的结果或构建对话；禁止打开浏览器、联网、运行构建或编辑文件。先看图，再按任务链路抽查项目源码（不必遍历整个仓库），用来核实截图看不出的事实，举证注明文件与行号，作者注释不作为通过依据；外观结论仍以截图为准。
 viewed 为每张截图写一句实际看到的内容。manualPass 只在委托方手测说明明确写了该交互通过时使用。
 只输出提示词要求的一个 JSON 代码块，不输出其他内容。
 """

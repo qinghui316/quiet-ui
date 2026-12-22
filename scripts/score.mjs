@@ -36,6 +36,7 @@ const half = v => Math.round(v * 2) / 2;
 const fmt = v => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const cut = (text, n) => (text = String(text ?? '').replace(/\s+/g, ' ').trim()).length > n ? text.slice(0, n - 1) + '…' : text;
 const files = text => new Set(String(text ?? '').match(/[\w.-]+\.(?:png|jpe?g|webp)/gi) ?? []);
+const srcRefs = text => new Set((String(text ?? '').match(/[\w./\\-]+\.(?:tsx?|jsx?|css|scss|vue|svelte|html)(?::\d+(?:-\d+)?)?/gi) ?? []).map(s => s.replace(/\\/g, '/').toLowerCase()));
 
 /* Machine facts cap the matching item. Liftable caps fall away only with a passing manual test the delegator supplied. */
 export function machineCaps(report, { desktopOnly = false, needsMobile = false } = {}) {
@@ -164,12 +165,17 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   for (const [id, list] of Object.entries(caps)) for (const c of list) {
     if (c.cap <= 2 && !(c.liftable && items[id]?.manualPass && hasManual)) issues.push({ item: id, severity: 'P1', reviewer: null, where: '机检', problem: c.reason, fix: '见 report.json 对应检查项' });
   }
-  // The same item raised by both reviewers about the same screenshot is one issue, confirmed twice, at the higher severity.
+  // The same item raised by both reviewers about the same screenshot or source location is one issue, confirmed twice, at the higher severity.
   const merged = [];
   for (const issue of issues) {
-    const mine = files(issue.where);
-    const twin = issue.reviewer && merged.find(m => m.reviewer && m.item === issue.item && m.reviewer !== issue.reviewer && !m.confirmed &&
-      ([...mine].some(f => files(m.where).has(f)) || (!mine.size && !files(m.where).size && m.severity === issue.severity)));
+    const mine = files(issue.where), mineSrc = srcRefs(issue.where);
+    const twin = issue.reviewer && merged.find(m => {
+      if (!m.reviewer || m.reviewer === issue.reviewer || m.confirmed || m.item !== issue.item) return false;
+      const theirFiles = files(m.where), theirSrc = srcRefs(m.where);
+      if (mine.size || theirFiles.size) return [...mine].some(f => theirFiles.has(f));
+      if (mineSrc.size || theirSrc.size) return [...mineSrc].some(s => theirSrc.has(s));
+      return false;
+    });
     if (twin) {
       twin.confirmed = true;
       if (SEVERITY.indexOf(issue.severity) < SEVERITY.indexOf(twin.severity)) twin.severity = issue.severity;
@@ -300,7 +306,7 @@ export async function writeBrief(dir) {
   const extras = await loadExtras(dir), requirement = await readOptional(join(dir, 'requirement.md')), manual = await readOptional(join(dir, 'manual.md'));
   const lines = ['# 评分素材', '', '逐张打开下列全部截图，按原尺寸查看，按 references/scorecard.md 的量法与锚点给分。', ''];
   if (requirement) lines.push('## 需求原文与验收边界', '', requirement, '');
-  if (report.agentOnly) lines.push('本页浏览器打不开，没有 verify-ui 机检。证据全部来自委托方截的真实界面，见「补充截图」。', '');
+  if (report.agentOnly) lines.push('本页浏览器打不开，没有 verify-ui 机检。视觉证据来自委托方截的真实界面，见「补充截图」；交互项可查源码核实实现，实际运行效果需手测补证。', '');
   if (report.runs.length) lines.push('## 页面截图（verify-ui 采集）', '');
   for (const run of report.runs) {
     const base = run.frames.filter(f => !f.state);
@@ -316,7 +322,7 @@ export async function writeBrief(dir) {
   lines.push('', '## 交互实测', '');
   const probes = report.runs.flatMap(run => run.checks.filter(c => PROBE.test(c.name))
     .map(c => `- ${run.width}×${run.height} ${run.theme} · ${c.name}：${c.status === 'pass' ? '通过' : c.status === 'fail' ? '失败（0ms 硬跳或焦点未归还）' : '未能确认'}`));
-  lines.push(...(probes.length ? [...new Set(probes)] : ['- 页面上没有可自动探测的折叠、分段或浮层；交互项只能依据截图与委托方的手测说明。']));
+  lines.push(...(probes.length ? [...new Set(probes)] : ['- 页面上没有可自动探测的折叠、分段或浮层；交互项可查源码核实实现，实际运行效果以委托方的手测说明为准。']));
   lines.push('', `交互覆盖：${report.coverage?.interactionStatus ?? '未知'}`);
   lines.push('', '## 委托方手测说明', '', manual || '无。交互反馈相关子项不能写 manualPass。');
   const ledger = JSON.parse((await readOptional(join(dir, 'checklist.json'))) || '{}');
