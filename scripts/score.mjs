@@ -188,7 +188,7 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
   // The ship line is a list of conditions; whatever fails is reported so nobody has to guess why a page did not ship.
   const blockers = [];
   if (!pass) blockers.push('未达标');
-  for (const d of applicable.filter(d => d.score < 4)) blockers.push(`${d.name} ${d.score} 分，交付线要求 ≥4`);
+  for (const d of applicable.filter(d => d.score < 4)) blockers.push(`${d.name} ${d.score} 分，体检线要求 ≥4`);
   const low = ITEMS.filter(i => !items[i.id].na && !items[i.id].missing && items[i.id].score < 3).map(i => i.name);
   if (low.length) blockers.push(`子项低于 3：${low.join('、')}`);
   if ([...new Set(machineFails)].length) blockers.push(`机检 fail：${[...new Set(machineFails)].join('、')}`);
@@ -235,10 +235,10 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
     }
   }
   const progress = !prevCard || reqMet > (prevCard.requirementsMet ?? 0) || p01 < (prevCard.p01 ?? Infinity);
-  const next = incomplete ? '补证据后重评' : ship && !regressions.length ? '可交付'
-    : regressions.length ? '交给用户决定：本轮有退步，建议对比后决定是否退回上一轮'
-    : round >= maxRounds ? '交给用户决定：已到轮次上限'
-    : !progress ? '交给用户决定：本轮没有进展' : '继续修';
+  const next = incomplete ? '补证据后重评' : ship && !regressions.length ? '达标（体检）'
+    : regressions.length ? '需人工对比：本轮有退步，建议对比后决定是否退回上一轮'
+    : round >= maxRounds ? '需人工判断：已到轮次上限'
+    : !progress ? '需人工判断：本轮没有进展' : '未达标（诊断建议）';
   return { incomplete, invalid, coverage, items, dims, total, max: scoredItems.length * 5, naCount: ITEMS.length - scoredItems.length - missing.length,
     missing, machineFails: [...new Set(machineFails)], agentOnly: !!report.agentOnly, pass, ship, blockers, issues: merged, reviewers: reviews.map(r => r.reviewer),
     requirements: reqs, requirementsMet: reqMet, requirementsTotal: reqApplicable.length, regressions, p01, hostP01: hostSerious.length, previous, previousSummary, round, maxRounds, next,
@@ -249,15 +249,16 @@ export function scoreTarget(report, reviews, overrides = {}, options = {}) {
 function renderCard(target, s, trend) {
   const mark = ok => (ok ? '✓' : '✗');
   const lines = [`# 评分 · ${target}`, ''];
-  if (s.reviewers.length < 2) lines.push('> ⚠️ 单评审：未做交叉校验，结果只作参考，不能据此判交付线。', '');
+  if (s.reviewers.length < 2) lines.push('> ⚠️ 单评审：未做交叉校验，结果只作参考，不能据此判体检线。', '');
   if (s.incomplete) lines.push(`> ⚠️ 证据无效（${s.invalid.join('、') || '采集或审计未完成'}）：结论记为 recapture，先补证据再评。`, '');
-  for (const c of s.coverage.filter(c => c.missed.length)) lines.push(`> ⚠️ 评审 ${c.reviewer} 漏看 ${c.missed.length} 张：${c.missed.join('、')}。不能判交付线，补看后重新汇总。`, '');
+  for (const c of s.coverage.filter(c => c.missed.length)) lines.push(`> ⚠️ 评审 ${c.reviewer} 漏看 ${c.missed.length} 张：${c.missed.join('、')}。不能判体检线，补看后重新汇总。`, '');
   if (s.missing.length) lines.push(`> ⚠️ 评审缺项：${s.missing.join('、')}。补齐后重新汇总。`, '');
   const passed = s.dims.filter(d => !d.na && d.pass).length, applicable = s.dims.filter(d => !d.na).length;
-  const verdict = s.incomplete ? 'recapture' : s.ship ? '过交付线' : s.pass ? '达标，未过交付线' : '未达标';
-  lines.push(`**第 ${s.round} 轮 · 下一步：${s.next}**`, '');
+  const verdict = s.incomplete ? 'recapture' : s.ship ? '过体检线' : s.pass ? '达标，未过体检线' : '未达标';
+  lines.push(`**第 ${s.round} 轮 · 体检结论：${s.next}**`,
+    '> 评分是体检，不是交付门槛；修什么由用户需求、设计契约和真实渲染决定。', '');
   lines.push(`**结论：${verdict}**（${passed}/${applicable} 维度达标）· 总分 ${fmt(s.total)} / ${s.max}${s.naCount ? `（${s.naCount} 项 n/a）` : ''}` +
-    (s.requirementsTotal ? ` · 验收达成 ${s.requirementsMet}/${s.requirementsTotal}` : ' · 无验收清单') + ` · P0/P1 ${s.p01} 条` + (s.hostP01 ? ` · 宿主问题 ${s.hostP01} 条（不计入插件交付线）` : ''));
+    (s.requirementsTotal ? ` · 验收达成 ${s.requirementsMet}/${s.requirementsTotal}` : ' · 无验收清单') + ` · P0/P1 ${s.p01} 条` + (s.hostP01 ? ` · 宿主问题 ${s.hostP01} 条（不计入插件体检线）` : ''));
   if (s.compare) {
     const arrow = ([a, b]) => `${a == null ? '—' : fmt(a)} → ${fmt(b)}`;
     lines.push(`对比上轮：总分 ${arrow(s.compare.total)} · 验收达成 ${arrow(s.compare.requirementsMet)} · P0/P1 ${arrow(s.compare.p01)} · ${Object.entries(s.compare.dims).map(([n, v]) => `${n} ${arrow(v)}`).join(' · ')}`);
@@ -271,7 +272,7 @@ function renderCard(target, s, trend) {
   if (s.machineFails.length) lines.push(`机检 fail：${s.machineFails.join('、')}`);
   if (s.agentOnly) lines.push('本页浏览器打不开，没有机检：结论只依据代理截的真实界面截图。');
   if (s.regressions.length) lines.push(`本轮退步：${s.regressions.join('；')}`);
-  if (!s.ship && !s.incomplete) lines.push(`未过交付线：${s.blockers.join('；')}`);
+  if (!s.ship && !s.incomplete) lines.push(`未过体检线：${s.blockers.join('；')}`);
   lines.push('', '| 维度 | 子项 | 分 | 判定 | 依据与说明 |', '| --- | --- | --- | --- | --- |');
   for (const d of s.dims) {
     const head = d.na ? `${d.name} · n/a` : `${d.name} · **${d.score} ${mark(d.pass)}**`;
@@ -282,7 +283,7 @@ function renderCard(target, s, trend) {
       lines.push(`| ${i ? '' : head} | ${name} | ${cell.join(' | ')} |`);
     }
   }
-  lines.push('', '判定：子项 ≥3 为 ✓；维度分为子项均分取整，≥3 且无子项低于 2 为达标；所有维度 ≥4、无子项低于 3、机检无 fail、双评审且无漏看、问题清单无 P0/P1 为交付线。', '');
+  lines.push('', '判定：子项 ≥3 为 ✓；维度分为子项均分取整，≥3 且无子项低于 2 为达标；所有维度 ≥4、无子项低于 3、机检无 fail、双评审且无漏看、问题清单无 P0/P1 为体检线。', '');
   if (s.previous?.length) {
     const ST = { fixed: '已解决', partial: '部分', open: '未解决', invalid: '不属实', unanswered: '未答' };
     lines.push('## 上轮 P0/P1 复核', '', '| # | 级别 | 子项 | 位置 | 问题 | 结果 | 依据 |', '| --- | --- | --- | --- | --- | --- | --- |');
@@ -309,7 +310,7 @@ function renderCard(target, s, trend) {
 
 function renderBatch(rows, absent, notCovered = []) {
   const mark = d => (d.na ? '—' : d.pass ? '✓' : '✗');
-  const lines = ['# 批量评分', '', `| 样本 | ${DIMENSIONS.map(d => d.name).join(' | ')} | 总分 | 验收 | 交付线 | 下一步 |`,
+  const lines = ['# 批量评分', '', `| 样本 | ${DIMENSIONS.map(d => d.name).join(' | ')} | 总分 | 验收 | 体检线 | 体检结论 |`,
     `| --- | ${DIMENSIONS.map(() => '---').join(' | ')} | --- | --- | --- | --- |`];
   for (const { target, s } of rows) lines.push(`| ${target} | ${s.dims.map(mark).join(' | ')} | ${fmt(s.total)}/${s.max} | ${s.requirementsTotal ? `${s.requirementsMet}/${s.requirementsTotal}` : '—'} | ${s.ship ? '✓' : '✗'} | ${s.next} |`);
   for (const { target, reason } of absent) lines.push(`| ${target} | ${DIMENSIONS.map(() => '缺').join(' | ')} | ${reason} | — | ✗ | 补证据或评审 |`);
@@ -353,9 +354,11 @@ export async function writeBrief(dir) {
   lines.push(...(probes.length ? [...new Set(probes)] : ['- 页面上没有可自动探测的折叠、分段或浮层；交互项可查源码核实实现，实际运行效果以委托方的手测说明为准。']));
   lines.push('', `交互覆盖：${report.coverage?.interactionStatus ?? '未知'}`);
   lines.push('', '## 委托方手测说明', '', manual || '无。交互反馈相关子项不能写 manualPass。');
+  const design = await readOptional(join(dir, 'design.md'));
+  if (design) lines.push('', '## 项目设计系统（DESIGN.md）', '', '以下内容供对照，逐条核对以「验收清单」为准。', '', design);
   const ledger = JSON.parse((await readOptional(join(dir, 'checklist.json'))) || '{}');
   if (ledger.items?.length) {
-    lines.push('', '## 验收清单', '', '逐条核对。A 开头来自本次需求，D 开头来自项目 DESIGN.md 的用户偏好与禁令，同样是交付条件。', '');
+    lines.push('', '## 验收清单', '', '逐条核对。A 开头来自本次需求，D 开头来自项目 DESIGN.md 的用户偏好与禁令，同样是体检条件。', '');
     for (const r of ledger.items) lines.push(`- ${r.id} · ${r.kind} · ${r.text}${r.quote ? `（用户原话：「${r.quote}」）` : ''}`);
   }
   const roundInfo = JSON.parse((await readOptional(join(dir, 'round.json'))) || '{}');

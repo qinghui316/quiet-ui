@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const usage = 'node scripts/verify-ui.mjs --url <URL or HTML file> --out <directory> [--theme both|light|dark] [--strict]\n' +
+  '  [--design <path>] (default: DESIGN.md in the project root)\n' +
   '  [--wait-for <visible selector>] [--viewports <widthxheight,...>] (default: 1440x900,390x844)\n' +
   '  [--states <states.json>] capture named UI states: [{ "name", "steps": [{ "click"|"hover"|"wait"|"scroll": selector } |\n' +
   '    { "fill": selector, "text" } | { "press": key } | { "waitMs": n }], "viewports"?: ["1440x900"] }]';
@@ -351,6 +352,138 @@ function inspectSpacing() {
   }
   return { scale, fromTokens, offScaleTotal: offScale.reduce((n, e) => n + e.count, 0), offScale: offScale.slice(0, 15),
     uneven: uneven.slice(0, 10), headings: headings.slice(0, 10) };
+}
+
+// Read only the relevant token groups, whether written as Markdown sections or key/value blocks.
+function parseDesign(markdown) {
+  const groups = { rounded: [], shapes: [], colors: [], typography: [] };
+  let section, block, indent;
+  // Separate adjacent inline groups without losing the indentation of YAML keys.
+  const lines = markdown.replace(/([,{])[ \t]*(?=["']?(?:rounded|colors|typography)["']?\s*:)/gi, '$1\n');
+  for (const line of lines.split(/\r?\n/)) {
+    const heading = line.match(/^#{1,2}\s+(.+)/);
+    if (heading) {
+      const title = heading[1].match(/\b(shapes|rounded|colors|typography)\b/i)?.[1].toLowerCase();
+      section = title;
+      block = null;
+      continue;
+    }
+    const key = line.match(/^(\s*)["']?(rounded|colors|typography)["']?\s*:\s*(.*)/i);
+    if (key) {
+      block = key[2].toLowerCase();
+      indent = key[1].length;
+      groups[block].push(key[3]);
+      if (/^[{\[]/.test(key[3]) && /[}\]]\s*,?\s*$/.test(key[3])) block = null;
+      continue;
+    }
+    if (block && line.trim() && line.search(/\S/) <= indent && !line.trim().startsWith('- ')) block = null;
+    if (block || section) groups[block || section].push(line);
+  }
+  const radiusOf = list => list.join('\n').match(/(?:\d*\.)?\d+\s*(?:px|rem|%)/gi) ?? [];
+  const radii = radiusOf(groups.rounded).length ? radiusOf(groups.rounded) : radiusOf(groups.shapes);
+  const colors = groups.colors.join('\n').match(/#[\da-f]{3,8}\b|(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^()\n]*\)|var\(--[\w-]+\)/gi) ?? [];
+  const fonts = [];
+  const addFonts = stack => {
+    for (const font of stack.split(',')) {
+      const name = font.replace(/["'\[\]]/g, '').trim();
+      if (/^[\p{L}_-][\p{L}\p{M}\d_ -]*$/u.test(name)) fonts.push(name.toLowerCase());
+    }
+  };
+  let fontColumn = -1, listIndent;
+  for (const [index, raw] of groups.typography.entries()) {
+    const line = raw.replace(/[\x60*]/g, '');
+    if (line.includes('|')) {
+      const cells = line.split('|').map(s => s.trim());
+      const column = cells.findIndex(cell => /^font-?family$/i.test(cell));
+      const separator = /^\s*\|?\s*:?-+:?\s*\|/;
+      if (separator.test(groups.typography[index + 1])) fontColumn = column;
+      else if (!separator.test(line)) {
+        if (fontColumn >= 0) addFonts(cells[fontColumn] ?? '');
+        else if (column >= 0) addFonts(cells[column + 1] ?? '');
+      }
+    } else fontColumn = -1;
+    const item = line.match(/^(\s*)-\s+(.+)/);
+    if (item && listIndent != null && item[1].length > listIndent) { addFonts(item[2]); continue; }
+    listIndent = /\bfont-?family["']?\s*:\s*$/i.test(line) ? line.search(/\S/) : undefined;
+    for (const [, value] of line.matchAll(/\bfont-?family\b["']?\s*[:：]\s*(\[[^\]]*\]|[^|};\n]+)/gi)) {
+      addFonts(value.split(/,\s*["']?[\w-]+["']?\s*:/)[0]);
+    }
+  }
+  if (radii.length || colors.length || fonts.length) return { radii, colors, fonts };
+}
+
+function inspectDesignSystem({ radii, colors, fonts }) {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const scale = radii.map(value => ({ percent: value.endsWith('%'),
+    number: parseFloat(value) * (/rem$/i.test(value) ? rem : 1) }));
+  // Let Chromium normalize CSS colour notation before comparing it with computed styles.
+  const brush = document.createElement('canvas').getContext('2d');
+  const normalized = new Map();
+  const normalize = value => {
+    if (!normalized.has(value)) {
+      brush.fillStyle = 'transparent';
+      brush.fillStyle = value;
+      const color = brush.fillStyle;
+      normalized.set(value, /^rgba\(.*, 0\)$|\/ 0\)$/.test(color) ? null : color);
+    }
+    return normalized.get(value);
+  };
+  const palette = new Set();
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
+  document.body.append(probe);
+  for (const value of colors) {
+    if (/^currentcolor$/i.test(value)) continue;
+    probe.style.color = '';
+    probe.style.color = value;
+    if (!probe.style.color) continue;
+    const color = normalize(getComputedStyle(probe).color);
+    if (color) palette.add(color);
+  }
+  probe.remove();
+  const families = new Set(fonts);
+  if (!scale.length && !palette.size && !families.size) return null;
+  const radiusOffScale = new Map(), colorOffToken = new Map(), fontOffToken = new Map();
+  function record(map, el, property, value) {
+    if (map.has(value)) return;
+    const element = el.localName + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+    map.set(value, { element, property, value });
+  }
+  for (const el of document.querySelectorAll('html, body, body *')) {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const style = getComputedStyle(el);
+    if (scale.length) {
+      for (const value of style.borderRadius.split(/[\s/]+/)) {
+        const number = parseFloat(value), percent = value.endsWith('%');
+        if (!number || !/^[\d.]+(?:px|%)$/.test(value)) continue;
+        if (!scale.some(r => r.percent === percent && Math.abs(r.number - number) <= (percent ? 0 : 0.5))) {
+          record(radiusOffScale, el, 'borderRadius', value);
+        }
+      }
+    }
+    if (palette.size) {
+      const compare = (property, value) => {
+        const color = normalize(value);
+        if (color && !palette.has(color)) record(colorOffToken, el, property, value);
+      };
+      const inherited = el.parentElement ? getComputedStyle(el.parentElement).color : 'CanvasText';
+      if (normalize(style.color) !== normalize(inherited)) compare('color', style.color);
+      compare('backgroundColor', style.backgroundColor);
+      for (const edge of ['Top', 'Right', 'Bottom', 'Left']) {
+        if (parseFloat(style['border' + edge + 'Width'])) compare('borderColor', style['border' + edge + 'Color']);
+      }
+    }
+    if (families.size && (el.matches('input, textarea, select') ||
+        [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.data.trim()))) {
+      for (const font of style.fontFamily.split(',')) {
+        const name = font.replace(/["']/g, '').trim();
+        if (!families.has(name.toLowerCase())) record(fontOffToken, el, 'fontFamily', name);
+      }
+    }
+  }
+  return { offScale: radiusOffScale.size + colorOffToken.size + fontOffToken.size,
+    radiusOffScale: [...radiusOffScale.values()], colorOffToken: [...colorOffToken.values()].slice(0, 15),
+    fontOffToken: [...fontOffToken.values()] };
 }
 
 // Measure the row surface, including the shell's border in the distance to its outer edge.
@@ -965,7 +1098,7 @@ async function preparePixelReader(page) {
   });
 }
 
-async function visit(browser, pixels, url, out, report, run, waitFor, states = []) {
+async function visit(browser, pixels, url, out, report, run, waitFor, states = [], design) {
   const { width, height, theme } = run;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme,
     deviceScaleFactor: 1, reducedMotion: 'no-preference', hasTouch: Math.min(width, height) <= 500 });
@@ -1015,6 +1148,11 @@ async function visit(browser, pixels, url, out, report, run, waitFor, states = [
     if (spacing.offScaleTotal) check('warn', 'Spacing values off the --space-* scale', spacing.offScale);
     if (spacing.uneven.length) check('warn', 'Same-level siblings with uneven spacing', spacing.uneven);
     if (spacing.headings.length) check('warn', 'Heading as close to the previous group as to its own content', spacing.headings);
+    if (design) {
+      const result = await page.evaluate(inspectDesignSystem, design);
+      if (result) run.designSystem = result;
+      if (result?.offScale) check('warn', 'Design-system values off the DESIGN.md scale', result);
+    }
     run.geometry = await page.evaluate(inspectGeometry);
     run.geometry.overlayGaps = await page.evaluate(overlayGaps);
     const firstFrame = await capturePage(page, run, out, report.captures, pixels);
@@ -1079,6 +1217,7 @@ function summarize(report) {
 
 async function main() {
   const { values } = parseArgs({ options: { url: { type: 'string' }, out: { type: 'string' },
+    design: { type: 'string', default: 'DESIGN.md' },
     'wait-for': { type: 'string' }, viewports: { type: 'string', default: '1440x900,390x844' },
     theme: { type: 'string', default: 'both' }, strict: { type: 'boolean' }, help: { type: 'boolean' }, states: { type: 'string' } } });
   if (values.help) { console.log(usage); return; }
@@ -1102,6 +1241,7 @@ async function main() {
       names.add(state.name);
     }
   }
+  const design = parseDesign(await readFile(values.design, 'utf8').catch(() => ''));
   const { browser, channel } = await launch();
   const report = { generatedAt: new Date().toISOString(), url, channel, browserVersion: browser.version(),
     deviceScaleFactor: 1, captures: [], runs: [], summary: { pass: 0, warn: 0, fail: 0 } };
@@ -1115,7 +1255,7 @@ async function main() {
         const filePrefix = viewports.filter(v => v.width === width).length > 1 ? width + 'x' + height : String(width);
         const run = { width, height, theme, filePrefix, frames: [], checks: [], interactions: [], consoleErrors: [], pageErrors: [] };
         report.runs.push(run);
-        try { await visit(browser, pixels, url, out, report, run, values['wait-for'], states); }
+        try { await visit(browser, pixels, url, out, report, run, values['wait-for'], states, design); }
         catch (error) {
           incomplete = true;
           console.error(error.message);

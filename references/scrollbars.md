@@ -1,5 +1,7 @@
 # 滚动条 · 细、静、有用
 
+文中的尺寸与比例为默认值，可由项目 token 覆盖。
+
 **何时读本页**　界面有多个滚动面板、侧栏、长列表、长对话或长文档、宽表格、带滚动的菜单与浮层，或用户提到滚动条、滚动区、scrollbar 时。
 现成实现：[scroll-area.css](../assets/scroll-area.css) + [scroll-area.js](../assets/scroll-area.js)，数值全部来自 [tokens.css](../assets/tokens.css) 的 `--scrollbar-*`。
 

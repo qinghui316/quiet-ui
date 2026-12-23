@@ -20,7 +20,7 @@ An Agent Skill for product-led restrained UI design, UI polish and UI revamp. Us
 
 新建界面时先按意图、频次和优先级定拓扑，写五行设计契约，再走审美与工程双轨验收。需求模糊、功能未分主次、新建核心界面或整页换壳时，先确认产品优先级。局部精修时圈定受影响组件。换壳时先冻结业务真相、重排优先级并验证一个样板页，由用户签收并决定扩面。
 
-改布局拓扑、常驻区域或主操作路径的结构改版，动手前先出真实源码的改前/改后预览，用户确认后再写代码。一轮改动做完准备交付时按交付闭环评分：只评受影响的页面，每次改完先跑机检；复评沿用同一份截图基线，换了评审模型要在交付消息里注明。
+改布局拓扑、常驻区域或主操作路径的结构改版，动手前先出真实源码的改前/改后预览，用户确认后再写代码。一轮改动做完准备交付时：跑 verify-ui 机检、看受影响页截图、走独立终审；用户要求打分/体检时再按评分流程评受影响页面（评分是诊断，不是交付门槛）；复评沿用同一份截图基线，换了评审模型要在交付消息里注明。
 
 ```sh
 npx skills add qinghui316/quiet-ui
@@ -43,7 +43,7 @@ npx skills add qinghui316/quiet-ui
 | [assets/scroll-area.css](assets/scroll-area.css) · [assets/scroll-area.js](assets/scroll-area.js) | 共享滚动区组件：原生滚动、自绘细条、一个 rAF 循环 |
 | [references/art-direction.md](references/art-direction.md) | 为视觉主导区选主角素材、限定色域并校准视觉稿 |
 | [scripts/verify-ui.mjs](scripts/verify-ui.mjs) | 用 Chromium 实测宽窄视口、交互与对比度，输出原尺寸截图 |
-| [references/scorecard.md](references/scorecard.md) · [scripts/score-prep.mjs](scripts/score-prep.mjs) · [scripts/score.mjs](scripts/score.mjs) | 四维十二项评分：按清单截图与状态、检查证据、生成评审提示词；机检封顶、两名隔离评审、脚本判达标线与交付线，批量出达标率 |
+| [references/scorecard.md](references/scorecard.md) · [scripts/score-prep.mjs](scripts/score-prep.mjs) · [scripts/score.mjs](scripts/score.mjs) | 按需体检/评分：四维十二项，按清单截图与状态、检查证据、生成评审提示词；机检封顶、两名隔离评审、脚本判达标线与体检线，批量出达标率 |
 | [references/finish-review.md](references/finish-review.md) | 按六关独立审查证据，裁决并复判返工结果 |
 | [references/pitfalls.md](references/pitfalls.md) | 动手前扫标题：真实项目里反复出现的翻车、原因与做法 |
 | [agents/quiet-ui-reviewer.toml](agents/quiet-ui-reviewer.toml) · [agents/quiet-ui-scorer.toml](agents/quiet-ui-scorer.toml) | 配置只读的独立终审与评分子代理 |

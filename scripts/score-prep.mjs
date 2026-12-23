@@ -63,14 +63,14 @@ function prompt(reviewer, name, dir, shots, { reqIds = [], sourceRoot = '', prev
 3. 逐张打开下列全部截图，按原尺寸查看：
 ${shots.map(f => `- ${join(dir, f)}`).join('\n')}
 ${sourceRoot ? `4. 项目源码入口：${sourceRoot}。按上面的规则按需抽查，没读到的部分在 evidence 里写明。\n` : ''}
-不要读取 report.json、evidence-check.md、prompt-*.md、rounds/ 或其他评审的结果（评审 A 兼任交付终审 quiet_ui_reviewer 时，按 finish-review.md 的六关协议读取 report.json 并先输出五段裁决，再附评分 JSON）。
+不要读取 report.json、evidence-check.md、prompt-*.md、rounds/ 或其他评审的结果。
 评分标准以 scorecard.md「维度与子项」为准，审美在其中：比例与留白、同一视觉语言、光学克制、不堆装饰都要看。
 brief.md 里标为「参考图」的补充截图只作对照，不能当作当前成品的证据；其余截图都是当前真实界面。
 
 按十二个子项逐项打 1–5 分（可半分），每项写依据：截图文件名与区域、brief.md 中的实测项或手测说明，或源码文件与行号（按 scorecard.md 证据规则）。不适用的子项写 na 与理由。缺少支撑关键结论的证据时不猜，最高给 3。
 ${extraTasks.map((t, i) => `${i + 5}. ${t}`).join('\n')}
 manualPass 只在委托方手测说明明确写了该交互已测且通过时写 true，并在 manual 里引用原文。手测发现的问题写进 evidence，不写 manualPass。
-viewed 必须为上面每一个文件写一句你实际看到的内容，漏一个就不能判交付线。
+viewed 必须为上面每一个文件写一句你实际看到的内容，漏一个就不能判体检线。
 issues 写页面上仍存在的问题，按影响排序，最多 12 条：P0 阻断任务，P1 明显妨碍或违背用户需求，P2 影响品质，P3 细节。用户在需求原文里提过、页面上却没做到的，不论是否在验收清单里，都记为 P1。宿主自身、插件改不了的问题（如宿主弹窗遮挡）标 owner: host，不计入插件 P0/P1。
 修法只写最小必要的改动，优先删减与合并，不建议为了过条目而添加装饰。
 
@@ -85,6 +85,7 @@ async function exists(file) { return access(file).then(() => true, () => false);
 async function capture(page, dir, base, opts) {
   const url = /^https?:\/\//i.test(page.url) ? page.url : resolve(base, page.url);
   const args = [join(scripts, 'verify-ui.mjs'), '--url', url, '--out', dir, '--theme', opts.theme, '--viewports', opts.viewports];
+  args.push('--design', join(dir, 'design.md'));
   if (page.states?.length) args.push('--states', join(dir, 'states.json'));
   if (page.waitFor) args.push('--wait-for', page.waitFor);
   return new Promise(done => spawn(process.execPath, args, { stdio: 'inherit' }).on('exit', done));
@@ -158,6 +159,8 @@ async function main() {
     const opts = { theme: page.theme ?? manifest.theme ?? 'both', viewports: page.viewports ?? manifest.viewports ?? (desktopOnly ? '1440x900' : '1440x900,390x844') };
     if (!requirement) problems.push('缺需求原文（requirement）：评审无法判断信息完整性与动线');
     await writeFile(join(dir, 'requirement.md'), (requirement ?? '') + '\n');
+    if (design != null) await writeFile(join(dir, 'design.md'), design);
+    else await rm(join(dir, 'design.md'), { force: true });
     if (manual) await writeFile(join(dir, 'manual.md'), manual + '\n');
     else await rm(join(dir, 'manual.md'), { force: true });
     await writeFile(join(dir, 'states.json'), JSON.stringify(page.states ?? [], null, 2) + '\n');
