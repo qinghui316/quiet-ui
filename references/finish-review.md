@@ -75,6 +75,7 @@ node scripts/verify-ui.mjs --url http://localhost:3000 --out ../ui-review --stri
 
 查标题 ≤3 行、根视口零横溢出、无断字裁边，比较中西文字重与数字列的对齐。
 核对浅深两态与去色整页的第一读点。输入任务核实中文候选上屏、正常换行、显式提交与返回。
+对照[排印底线](aesthetic-grammar.md#排印底线--typography-floor)：查行首标点、末行孤字、截断是否有回到全文的路、移动端输入框字号 16px、`font-display` 与变化数字按位对齐。
 
 ### 5. 工程与 Token 底线
 

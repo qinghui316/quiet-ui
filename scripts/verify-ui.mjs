@@ -354,6 +354,41 @@ function inspectSpacing() {
     uneven: uneven.slice(0, 10), headings: headings.slice(0, 10) };
 }
 
+function inspectTypography() {
+  const fontSizeBelowFloor = [], mobileInputBelow16 = [], cjkPunctuation = [], fontFaceWithoutDisplay = [];
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u;
+  for (const el of document.querySelectorAll('body, body *')) {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const field = el.matches('input, textarea, select');
+    const texts = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.data.trim());
+    if (!field && !texts.length) continue;
+    const fontSize = parseFloat(getComputedStyle(el).fontSize);
+    const smallField = field && innerWidth <= 500 && fontSize < 16;
+    if (fontSize < 12 || smallField) {
+      const element = el.localName + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+      if (fontSize < 12) fontSizeBelowFloor.push({ element, fontSize });
+      if (smallField) mobileInputBelow16.push({ element, fontSize });
+    }
+    if (cjkPunctuation.length >= 15 || el.closest('script, style, pre, code, textarea, kbd, samp, svg')) continue;
+    for (const node of texts) {
+      const text = node.data.trim();
+      if (/["']|\.{3}/.test(text) && cjk.test(text)) cjkPunctuation.push(text.match(/^.{0,80}/su)[0]);
+      if (cjkPunctuation.length >= 15) break;
+    }
+  }
+  function scan(sheet) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { return; } // Cross-origin stylesheet.
+    for (const rule of rules) {
+      if (rule.styleSheet) scan(rule.styleSheet);
+      if (rule.cssRules) scan(rule);
+      if (rule instanceof CSSFontFaceRule && !rule.style.fontDisplay) fontFaceWithoutDisplay.push(rule.style.fontFamily);
+    }
+  }
+  for (const sheet of document.styleSheets) scan(sheet);
+  return { fontSizeBelowFloor, mobileInputBelow16, cjkPunctuation, fontFaceWithoutDisplay };
+}
+
 // Read only the relevant token groups, whether written as Markdown sections or key/value blocks.
 function parseDesign(markdown) {
   const groups = { rounded: [], shapes: [], colors: [], typography: [] };
@@ -1148,6 +1183,10 @@ async function visit(browser, pixels, url, out, report, run, waitFor, states = [
     if (spacing.offScaleTotal) check('warn', 'Spacing values off the --space-* scale', spacing.offScale);
     if (spacing.uneven.length) check('warn', 'Same-level siblings with uneven spacing', spacing.uneven);
     if (spacing.headings.length) check('warn', 'Heading as close to the previous group as to its own content', spacing.headings);
+    run.typography = await page.evaluate(inspectTypography);
+    if (Object.values(run.typography).some(items => items.length)) {
+      check('warn', 'Typography below floor (size / CJK punctuation / font-display)', run.typography);
+    }
     if (design) {
       const result = await page.evaluate(inspectDesignSystem, design);
       if (result) run.designSystem = result;

@@ -34,7 +34,7 @@ npx skills add qinghui316/quiet-ui
 | --- | --- |
 | [SKILL.md](SKILL.md) | 拆解产品优先级，选择入口并写设计契约 |
 | [assets/tokens.css](assets/tokens.css) | 接入浅深主题、度量、状态与动效变量 |
-| [references/aesthetic-grammar.md](references/aesthetic-grammar.md) | 选布局拓扑，核对面阶、图标、字阶与密度；排布密信息面板与卡片 |
+| [references/aesthetic-grammar.md](references/aesthetic-grammar.md) | 选布局拓扑，核对面阶、图标、字阶与密度；排印底线（标点、换行、截断、字号下限、字体加载）；排布密信息面板与卡片 |
 | [references/patterns.md](references/patterns.md) | 取用六组原子控件与事实块的结构、样式和挂载方法 |
 | [references/motion-and-continuity.md](references/motion-and-continuity.md) | 校准开合、快速反向、返回、等待分档、悬停意图及可选视频镜头 |
 | [references/craft-floor.md](references/craft-floor.md) | 看整屏与裁切，测合成对比，复走输入和返回；按需核对异步队列与 AI 生成内容 |

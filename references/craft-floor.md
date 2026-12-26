@@ -56,6 +56,7 @@
 - 先定固定头、滚动内容与固定尾共用的左右边缘。接入[自绘滚动条](scrollbars.md)的区域三者留同宽右内距，保留原生条的区域为三者一致预留槽宽（`scrollbar-gutter: stable`）。在 0 项、1 项与溢出之间切换，经典与覆盖式两种系统滚动条下都应共线且行宽稳定。
 - 按真实内容决定何时换行或叠放。窄屏或粗指针的显式操作热区至少 44×44px，普通段落链接随行文排版。
 - 间距复核：`verify-ui` 报告的 `spacing.offScale`（刻度外的边距、内距与 gap）与 `spacing.uneven`（同级元素间距不一）逐项归因，修在共用组件或 Token；组间至少是组内的两倍。`--menu-inset`、`--scrollbar-lane` 等具名间距 Token 的取值按刻度内计，`spacing.headings` 列出离上一组与离自身内容一样近的标题。
+- 排印复核：长文正文 ≥16px、控件 ≥14px、辅助 ≥13px，一般不低于 12px；移动端输入框字号 16px；新设行高用无单位数值，已有字阶与行高以项目 token 为准；变化的数字用 `tabular-nums`；中文行首无收尾标点、末行无孤字、截断能回到全文；字体 `font-display` 已设。详见[排印底线](aesthetic-grammar.md#排印底线--typography-floor)。
 - 密信息区逐项复核：改造前后元素一个不少，收进悬停、菜单或 `+N` 的内容键盘与读屏可达，触屏有点按入口；同类信息在各页落在同一角；每个面板只有一个主操作；最窄容器下事实块降列且无截断；深色态底色与发丝线仍可辨。
 - 在产品实际断点两侧往返，确认开关状态、可见焦点和滚动锚。用 `run.geometry` 的左右间距对照裁切，核实悬停取 `--surface-hover`，未误用 `--surface-selected`。
 - 在 `prefers-reduced-motion: reduce` 下复走 motion 测试。位移立即就位，逐帧核实 `opacity` 或 `background-color` 在约 80ms 内有真实中间值，排查 `0.01ms !important` 覆盖。

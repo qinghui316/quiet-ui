@@ -126,6 +126,9 @@ description: 以产品优先级驱动的全品类高级克制感前端设计、�
 
 页面出现折叠、分段／页签、浮层／下拉／弹窗、按钮与字段、异步等待、悬停卡片或预览时，按[动效与连续性](references/motion-and-continuity.md)及[原子控件](references/patterns.md)实现连续行为，只翻用到的小节，已有组件库时复用满足这些行为的控件。界面有 AI 回复、Agent 执行步骤或流式输出时，再读[工程底线 · AI 生成内容](references/craft-floor.md#按需底线--ai-生成内容)。
 要点：折叠平滑推开邻行并归焦，指示器沿轨连续移动，浮层双向进退且 Esc 归焦，减弱动态保留短淡变而非全局归零。
+
+- 文字排版对照[排印底线](references/aesthetic-grammar.md#排印底线--typography-floor)：标点与中西文混排、换行与禁则、截断、字号与行高下限、字体加载。做排版相关改动时必须读这一节。
+
 界面有常驻滚动面板、长列表、长对话或长文档、宽表格或可滚动菜单，或用户提到滚动条时，读[滚动条](references/scrollbars.md)：存量产品先交逐区诊断表并由用户勾选，再接入共享滚动区（[scroll-area.css](assets/scroll-area.css) + [scroll-area.js](assets/scroll-area.js)）。滚动保持原生，不样式化 `::-webkit-scrollbar`。
 详情面板、卡片、设置页、表单或工具栏挤着十几个元素，或界面看着不规整、松散、对不齐时，按[密信息排布](references/aesthetic-grammar.md#密信息排布--让结构替代框与标签)从最弱分隔试起，固定四角、短事实合块、组件匹配信息类型；整理多个界面先走[密界面诊断](references/revamp.md#按需--密界面诊断)。
 

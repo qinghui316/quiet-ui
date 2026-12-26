@@ -259,3 +259,50 @@
 小字号选字时看 `x-height` 和中西文回退的大小、字重与间距。图标按大写字面和基线做视觉对齐（Optical alignment），实看圆弧字母与引号的重心。
 英文界面默认用 Sentence case，短 `ALL CAPS` 标签才试微量字距，正文保留默认字距。
 对着[六组原子控件](patterns.md)把决定落实到控件，再用[工程底线](craft-floor.md)检查真实合成结果。
+
+## 排印底线 · Typography Floor
+
+文中的字号、行高、字距为默认值，可由项目 `DESIGN.md` 的 Typography 节或 token 覆盖；项目已有值时以项目为准。
+
+### 标点与混排
+
+- 中文文本用中文标点：「」引号、顿号「、」、省略号「……」、破折号「——」、间隔号「·」；引号不用英文直引号 `"` 或 `'`，省略号不用三个句点 `...`。代码、标识符、URL 保留半角。
+- 中文与西文、数字相邻处按项目既有排版处理（薄空、不手敲半角空格）；自动间距用 `text-autospace`，标点空白用 `text-spacing-trim`，都作渐进增强，退回普通排版不破版。
+- 数值与单位、版本号、快捷键不拆行。有空格处用 `&nbsp;` 连接（如 `10&nbsp;km`），`v2.1` 这类版本号整段保留。
+- 西文长词给正确的 `lang`，用 `hyphens: auto` 或 `&shy;` 标出可断处。长 URL、ID 用 `overflow-wrap: anywhere`，保留原文方便复制，不手动断行。
+
+### 换行与对齐
+
+- 段落用 `text-wrap: pretty`（减少末行孤字）；标题、可折行的徽标和短描述用 `text-wrap: balance`；不要给长段落用 `balance`。
+- 正文 `text-align: start`，不用 `justify`。短标签、按钮和单行徽标用 `white-space: nowrap`，避免看起来像断掉的折行。
+- 中文避头尾：行首不放 `，。、；：！？》）」』…` 等收尾标点，行尾不放 `（《「『` 等开头标点；用 `line-break: strict`，不在文案里手动断行。需要时用 `hanging-punctuation` 做悬挂标点（渐进增强）。
+- 行长沿用上文：西文 60–72ch，中文约 30–40 汉字；字号或字体变化后重新看行长。
+
+### 截断
+
+- 单行截断：`overflow: hidden; text-overflow: ellipsis; white-space: nowrap`。
+- 多行截断：`display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden`（默认 3 行封顶）。
+- 截断的值必须有回到全文的路（悬停提示、详情页或点击展开）；关键操作名和不可恢复的后果说明不截断。
+
+### 字号、行高、字距的下限
+
+- 默认字号下限：阅读/长文正文 ≥16px；控件与菜单 ≥14px；说明与辅助文字 ≥13px；一般不低于 12px。移动端输入框字号从 16px 起（避免 iOS 聚焦时放大）。紧凑控件和辅助字沿用上文的字阶与项目 token。
+- 行高优先沿用 `--line-*`。新设行高用无单位数值（unitless）随字号缩放，展示约 1.1、一般标题 1.2–1.3、界面正文 1.5–1.6，超过三行的文字至少 1.4。长文正文沿用上文的 1.65–1.75，多行标题沿用 1.15–1.25。
+- 字距：≥24px 的普通标题 -0.01em 至 -0.02em；≤14px 的全大写标签 +0.05em；正文 0；中西文展示字分别沿用 `--tracking-display-cjk` / `--tracking-display-latin`。
+- 18px 以下字重不低于 400；100–300 只用于 28px 以上。
+- 层级：标题字号随层级递减；标题不应小于正文（刻意的 overline 除外）。
+
+### 字体加载与渲染
+
+- 加载设计用到的每个字重与字形，不依赖浏览器合成加粗或斜体；要关闭合成时只关不需要的那一项（`font-synthesis-weight: none` 等），并先核对回退栈。
+- `@font-face` 用 `font-display: swap` 或 `optional`，避免 FOIT；首屏关键字体可 `preload`；只加载当前页与语言需要的子集。
+- 回退字体与加载字体度量对齐（`size-adjust`、`ascent-override` 等），减少加载前后的跳动；中文回退栈沿用 `--font-ui` 的顺序。
+- 抗锯齿只在根上设置一次（`-webkit-font-smoothing: antialiased` / `-moz-osx-font-smoothing: grayscale`），不逐组件设置。
+- 有对应 CSS 属性时用属性：`font-variant-numeric: tabular-nums`、`font-weight: 650`，不用 `font-feature-settings` / `font-variation-settings` 替代；`font-optical-sizing` 保持默认 `auto`。没有对应属性的 OpenType 特性（如 `"ss01"` 样式集）才用 `font-feature-settings`。
+- 字偶距沿用字体与浏览器的默认设置（`kern`），`font-kerning: none` 不作为修正手段。
+
+### 字体选择与配对
+
+- 一个界面通常不超过 2–3 个字体族（品牌展示页可略多）；用字重和字号建立层级，每多一个字体就稀释一次层级。
+- 衬线标题配无衬线正文是刻意对比；两个近似无衬线并排像失误。
+- UI 字体看 x-height 与字腔；正文用可长时间阅读的字体；字体授权随项目确认。
