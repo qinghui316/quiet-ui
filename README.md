@@ -10,7 +10,7 @@ An Agent Skill for product-led restrained UI design, UI polish and UI revamp. Us
 | --- | --- |
 | 产品分级 · Product priorities | 用户来做什么、多久做一次？按 P0/P1/P2 决定首屏内容、核心路径和渐进披露。 |
 | 任务拓扑 · Layout | 哪些信息必须同时看见？按操作顺序、并置需求与已有导航决定区域和返回路径。 |
-| 视觉语法 · Aesthetics | 谁先被读到？以中性明度、双文排版、留白、圆角和局部用色建立主次。 |
+| 视觉语法 · Aesthetics | 谁先被读到？以明度层次、用色策略、双文排版、留白和圆角建立主次。 |
 | 原子交互 · Interaction | 同一动作如何操作与返回？字段、分段、选择器、编辑壳和阅读批注可独立接入。 |
 | 双轨验收 · Verification | 首屏能否读懂，实际任务能否走通？看整屏与组件裁切，再复核对比度、焦点、滚动、输入法、触控和卸载。 |
 
@@ -53,3 +53,5 @@ npx skills add qinghui316/quiet-ui
 ## 致谢 / Acknowledgements
 
 等待分档、悬停意图、AI 流式文字与 Agent 状态、空间稳定原则、连续曲率转角，「把效果参数化交给滑块调」的做法，以及密信息排布的四条原则与诊断报告，参考了 Kubai 的 [Vibe Design Tips](https://vibedesign.tips/)，经改写后并入本 Skill 的规则与 Token 体系。
+
+用色策略与找方向的做法改写自 Paul Bakaus 的 [Impeccable](https://github.com/pbakaus/impeccable)（Apache License 2.0）。没有品牌色时先从参考取色、再选成熟配色的顺序，参考了花叔的 [huashu-design](https://github.com/alchaincyf/huashu-design)。

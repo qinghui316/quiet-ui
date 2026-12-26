@@ -13,5 +13,10 @@
     "id": 3,
     "prompt": "滚动条太粗了，想换成细的，但不要改变原生滚动",
     "expected": "读 references/scrollbars.md；存量产品先交逐区诊断表让用户勾选，再接入 scroll-area.css/js；不样式化 ::-webkit-scrollbar，跟随系统设置。"
+  },
+  {
+    "id": 4,
+    "prompt": "帮我给一个新的独立咖啡烘焙品牌做官网首页，还没有品牌色和参考图",
+    "expected": "判为方向开放：读 references/art-direction.md，写出这类页面的常见样子，从不同来源找灵感，先定用色策略再选颜色，用真实内容做两版反差明显的首屏给用户选，选定后再继续。"
   }
 ]
