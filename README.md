@@ -54,4 +54,4 @@ npx skills add qinghui316/quiet-ui
 
 等待分档、悬停意图、AI 流式文字与 Agent 状态、空间稳定原则、连续曲率转角，「把效果参数化交给滑块调」的做法，以及密信息排布的四条原则与诊断报告，参考了 Kubai 的 [Vibe Design Tips](https://vibedesign.tips/)，经改写后并入本 Skill 的规则与 Token 体系。
 
-用色策略与找方向的做法改写自 Paul Bakaus 的 [Impeccable](https://github.com/pbakaus/impeccable)（Apache License 2.0）。没有品牌色时先从参考取色、再选成熟配色的顺序，参考了花叔的 [huashu-design](https://github.com/alchaincyf/huashu-design)。
+用色策略与找方向的做法改写自 Paul Bakaus 的 [Impeccable](https://github.com/pbakaus/impeccable)（Apache License 2.0）。
